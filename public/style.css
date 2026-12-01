@@ -74,7 +74,7 @@ svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none;
 .side { background: var(--side); border-right: 1px solid var(--border); }
 .side-inner { position: sticky; top: 0; padding: 22px 12px; }
 /* dentro do Bitrix (iframe esticado): o menu é deslocado por script para acompanhar a rolagem da página de fora */
-body.side-follow .side-inner { position: relative; transition: transform .14s ease-out; will-change: transform; }
+body.side-follow .side-inner { position: relative; transition: none; will-change: transform; }
 .side-probe { position: absolute; top: 0; left: 0; width: 2px; pointer-events: none; opacity: 0; z-index: -1; }
 .side-probe i { position: absolute; left: 0; width: 2px; }
 .brand { padding: 0 10px 22px; }

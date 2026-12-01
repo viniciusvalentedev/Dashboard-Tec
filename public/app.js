@@ -147,6 +147,8 @@ const days = (a, b) => Math.round((a - b) / 864e5);
 const fmtD = (d) => (d ? d.toLocaleDateString('pt-BR') : '—');
 const isoD = (d) => (d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : '');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// textos livres do CRM trazem "Nome (email@empresa): ..." — mostra só o nome
+const txt = (v) => String(v || '').replace(/\s*[(<\[]\s*[^\s()<>\[\]]+@[^\s()<>\[\]]+\s*[)>\]]/g, '').replace(/\s{2,}/g, ' ').trim();
 const normProd = (s) => (s || '').trim().replace(/\s+/g, ' ');
 const plural = (n, s, p) => `${n} ${n === 1 ? s : p}`;
 const sum = (arr, fn) => arr.reduce((a, x) => a + (fn(x) || 0), 0);
@@ -202,19 +204,19 @@ function buildRow(raw, ctx) {
     qty: raw[F.qty] ? +raw[F.qty] : null,
     prio: CFG.PRIO_IDS[raw[F.prio]] || null,
     tipo: ctx.enums.tipo[raw[F.tipo]] || '',
-    motivo: (raw[F.motivo] || '').trim(),
-    just: (raw[F.just] || '').trim(),
+    motivo: txt(raw[F.motivo]),
+    just: txt(raw[F.just]),
     gc: CFG.GC_IDS[raw[F.gc]] || null,
     gcLabel: ctx.enums.gc[raw[F.gc]] || '',
     decisao: parseD(raw[F.decisao]),
     aprovador: ctx.users[String(raw[F.aprovador] || '').replace('user_', '')] || '',
-    motivoRep: (raw[F.motivoRep] || '').trim(),
+    motivoRep: txt(raw[F.motivoRep]),
     start: parseD(raw[F.start]),
     limit: parseD(raw[F.limit]),
     enc: parseD(raw[F.enc]),
     prorrog: CFG.PRORROG_IDS[raw[F.prorrog]] || null,
     prorrogLabel: ctx.enums.prorrog[raw[F.prorrog]] || '',
-    prorrogJust: (raw[F.prorrogJust] || '').trim(),
+    prorrogJust: txt(raw[F.prorrogJust]),
     result: CFG.RESULT_IDS[raw[F.result]] || null,
     resultLabel: ctx.enums.result[raw[F.result]] || '',
     proxAcao: ctx.enums.proxAcao[raw[F.proxAcao]] || '',
