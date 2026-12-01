@@ -17,7 +17,7 @@ const TYPES = {
 http.createServer((req, res) => {
   req.resume(); // descarta o corpo do POST (tokens do Bitrix); o BX24.js cuida da autenticação
   let p = decodeURIComponent(new URL(req.url, 'http://local').pathname);
-  if (p === '/' || p === '') p = '/index.html';
+  if (p === '/' || p === '' || p === '/app') p = '/index.html';   // /app = mesmo caminho usado na Vercel
   if (p === '/install') p = '/install.html';
   const file = path.normalize(path.join(ROOT, p));
   if (!file.startsWith(ROOT)) { res.writeHead(403); return res.end(); }

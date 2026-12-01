@@ -26,7 +26,14 @@ Aplicativos → Recursos do desenvolvedor → Outros → **Aplicativo local**:
 Com o ngrok grátis, abra a URL uma vez direto no navegador e clique em "Visit Site", senão o aviso do ngrok aparece dentro do iframe.
 A URL do ngrok muda a cada execução, então atualize os dois caminhos no app local quando ela mudar.
 
-## Produção (sugestão)
+## Vercel
+
+`vercel.json` + `api/` resolvem o POST do Bitrix: `/app` e `/install` passam por uma função que devolve o HTML; o resto (`app.js`, `style.css`) é estático.
+
+- Caminho do manipulador: `https://SEU-PROJETO.vercel.app/app`
+- Caminho de instalação inicial: `https://SEU-PROJETO.vercel.app/install`
+
+## Produção (alternativa)
 
 O app é 100% estático. Dá pra zipar a pasta `public/` e subir como **aplicativo local estático**: o próprio Bitrix hospeda, e não precisa de ngrok, Vercel nem servidor.
 
