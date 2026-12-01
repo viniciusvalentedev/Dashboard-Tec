@@ -1,0 +1,9 @@
+{
+  "name": "dash-tecnoset-homologacoes",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MVP - Dashboard de homologações e envio de amostras (app local Bitrix24 da Tecnoset)",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

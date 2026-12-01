@@ -1,0 +1,59 @@
+# Dash de Homologações · Tecnoset (MVP)
+
+Painel interativo dentro do Bitrix24 para a tarefa 21705, "Criar relatório gerencial de acompanhamento das homologações".
+É HTML + JS puro com o BX24.js. Não tem backend, banco nem token guardado: o app lê o CRM com a permissão de quem abriu, então cada usuário só vê os negócios que já vê no CRM.
+
+## Rodar local
+
+```bash
+npm start                     # http://localhost:3000
+# fora do Bitrix abre em modo demonstração (dados fictícios): http://localhost:3000/?demo=1
+ngrok http 3000
+```
+
+O `server.js` só existe porque o Bitrix abre o app com **POST**, e servidor estático comum não responde POST.
+
+## Instalar no portal (grupotecnoset.bitrix24.com.br)
+
+Aplicativos → Recursos do desenvolvedor → Outros → **Aplicativo local**:
+
+- Tipo: servidor, com interface.
+- Caminho do manipulador: `https://SEU-NGROK.ngrok-free.app/`
+- Caminho de instalação inicial: `https://SEU-NGROK.ngrok-free.app/install.html`
+- Texto do item de menu: `Homologações`
+- Permissões (escopos): **crm** e **user**
+
+Com o ngrok grátis, abra a URL uma vez direto no navegador e clique em "Visit Site", senão o aviso do ngrok aparece dentro do iframe.
+A URL do ngrok muda a cada execução, então atualize os dois caminhos no app local quando ela mudar.
+
+## Produção (sugestão)
+
+O app é 100% estático. Dá pra zipar a pasta `public/` e subir como **aplicativo local estático**: o próprio Bitrix hospeda, e não precisa de ngrok, Vercel nem servidor.
+
+## Regras de cálculo (validar com a TecHub)
+
+| Item | Regra |
+|---|---|
+| Homologação | 1 negócio com **Data de Início da Homologação** preenchida, em qualquer pipeline (hoje só o 121 "Testes") |
+| Concluída | Resultado = Aprovada ou Não Aprovada |
+| Vencida | Resultado = Sem Retorno/Vencida (o fluxo 2671 grava no D-0) **ou** passou da Data Limite sem resultado |
+| Próxima do vencimento | 0 a 15 dias para a Data Limite (`CFG.PROXIMO_DIAS`) |
+| Em dia | mais de 15 dias |
+| Aguardando prazo | tem início, mas ainda não tem Data Limite (GC não aprovou) |
+| Encerrada sem resultado | negócio em etapa final (ganho/perdido) sem resultado |
+| Resultado positivo | aprovadas ÷ todas com resultado (inclui Sem Retorno/Vencida) |
+| Tempo médio em aberto | média de (hoje − início) das não concluídas |
+
+Os dias e a situação são calculados na hora, no navegador. O painel não depende do campo "Dias restantes", que o fluxo 2987 só atualiza às 7h.
+
+## Arquivos
+
+- `public/app.js`: configuração (códigos dos campos no topo, em `CFG`), carga via REST, regras, gráficos e tabela
+- `public/demo-data.js`: dados fictícios do modo demonstração
+- `public/install.html`: chama `BX24.installFinish()`
+- `server.js`: serve `public/` em GET e POST
+
+## Limitações conhecidas
+
+- "Tempo médio de homologação" (até o resultado) precisa de um campo **Data do resultado**, que não existe. Hoje o painel mostra o tempo médio em aberto.
+- Produto é texto livre (`UF_CRM_1782505925157`). O agrupamento só ignora maiúsculas e espaços, e a análise por produto depende da padronização da tarefa 04.
