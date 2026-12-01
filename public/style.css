@@ -73,6 +73,10 @@ svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none;
 .shell { display: grid; grid-template-columns: 228px minmax(0, 1fr); min-height: 100vh; }
 .side { background: var(--side); border-right: 1px solid var(--border); }
 .side-inner { position: sticky; top: 0; padding: 22px 12px; }
+/* dentro do Bitrix (iframe esticado): o menu é deslocado por script para acompanhar a rolagem da página de fora */
+body.side-follow .side-inner { position: relative; transition: transform .14s ease-out; will-change: transform; }
+.side-probe { position: absolute; top: 0; left: 0; width: 2px; pointer-events: none; opacity: 0; z-index: -1; }
+.side-probe i { position: absolute; left: 0; width: 2px; }
 .brand { padding: 0 10px 22px; }
 .brand-name { color: var(--text); font-size: 20px; font-weight: 700; letter-spacing: -.01em; line-height: 1.1; }
 .brand-name.has-logo { line-height: 0; }
@@ -123,9 +127,6 @@ h1 { font-size: 22px; font-weight: 600; margin: 0; letter-spacing: -.01em; }
   background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin-bottom: 18px;
 }
 .f-main { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.f-search { position: relative; flex: 1; min-width: 200px; }
-.f-search svg.i { position: absolute; left: 11px; top: 10px; color: var(--text-3); pointer-events: none; }
-.f-search .control { width: 100%; padding-left: 34px; }
 .btn.on { background: var(--hover); border-color: var(--text-3); }
 .f-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: #0b0b0b; font-size: 11px; font-weight: 700; display: inline-grid; place-items: center; font-variant-numeric: tabular-nums; }
 .f-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
@@ -278,6 +279,8 @@ tbody tr.row:hover { background: var(--hover); }
 tbody tr.row.open { background: var(--card-2); }
 td .deal { display: flex; flex-direction: column; max-width: 300px; }
 td .deal b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+td .deal .deal-link { font-weight: 500; align-self: flex-start; }
+td .deal .deal-link .tl { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 td .deal small { color: var(--text-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
 .muted { color: var(--text-3); }
 .ell { display: inline-block; max-width: 190px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
@@ -464,3 +467,20 @@ tr.detail td { background: var(--card-2); padding: 0; border-top: 0; white-space
 .modal-head p { margin: 3px 0 0; color: var(--text-3); font-size: 12.5px; }
 @keyframes mFade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes mPop { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: none; } }
+
+/* ---------- motivos de reprovação: tabela por responsável + drill down ---------- */
+.rep-table { margin: 0 -18px -16px; }
+.rep-table table { font-size: 13px; }
+.rep-table th { cursor: default; }
+.rep-table th:hover { color: var(--text-3); }
+.rep-table .rname { font-weight: 500; }
+.rep-table .rbar { display: inline-block; vertical-align: middle; width: 90px; height: 6px; margin-right: 8px; border-radius: 999px; background: var(--card-2); overflow: hidden; }
+.rep-table .rbar i { display: block; height: 100%; background: var(--bar); border-radius: 999px; }
+.rep-sub { padding: 12px 18px 16px 48px; }
+.rep-sub table { width: 100%; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--card); }
+tr.detail .rep-sub th, tr.detail .rep-sub td { padding: 9px 12px; border-top: 1px solid var(--border); white-space: normal; }
+tr.detail .rep-sub thead th { border-top: 0; }
+tr.detail .rep-sub th:first-child, tr.detail .rep-sub td:first-child { width: 40%; }
+tr.detail .rep-sub td.nw { white-space: nowrap; }
+.rep-sub td .t-link { display: inline-flex; max-width: 100%; }
+.rep-sub td .t-link .tl { overflow: hidden; text-overflow: ellipsis; }

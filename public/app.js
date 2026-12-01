@@ -121,7 +121,7 @@ const params = new URLSearchParams(location.search);
 const state = {
   rows: [], demo: false, loadedAt: null,
   page: 'geral',
-  f: { period: 'all', de: '', ate: '', emp: '', resp: '', prod: '', tipo: '', sit: '', busca: '' },
+  f: { period: 'all', de: '', ate: '', emp: '', resp: '', prod: '', tipo: '', sit: '' },
   valueMode: 'abertas',
   sort: {},
   pg: {},                                  // página atual da tabela, por página do dash
@@ -129,6 +129,7 @@ const state = {
   tsit: {},                                // status escolhido nas opções da tabela ('' = todos)
 
   open: new Set(),
+  openRep: new Set(),                      // responsáveis expandidos em "Motivos de reprovação"
   filtersOpen: false,
   funnelModal: false,    // pop-up com o funil detalhado
   combo: { open: false, q: '' },
@@ -316,7 +317,6 @@ function periodLabel() {
 function filterRows(rows, { skipPeriod = false, skipSit = false, skipProd = false } = {}) {
   const f = state.f;
   const [de, ate] = skipPeriod ? [null, null] : periodRange();
-  const q = f.busca.trim().toLowerCase();
   return rows.filter((r) => {
     if (de && (!r.ref || r.ref < de)) return false;
     if (ate && (!r.ref || r.ref > ate)) return false;
@@ -325,7 +325,6 @@ function filterRows(rows, { skipPeriod = false, skipSit = false, skipProd = fals
     if (f.tipo && r.tipo !== f.tipo) return false;
     if (!skipProd && f.prod && r.productKey !== f.prod) return false;
     if (!skipSit && f.sit && r.sit !== f.sit) return false;
-    if (q && !(`${r.id} ${r.title} ${r.company} ${r.product}`.toLowerCase().includes(q))) return false;
     return true;
   });
 }
@@ -557,7 +556,7 @@ function attentionList(rows, n = 6) {
 // ============================================================ tabela
 const COLS = {
   id:       { label: 'ID', r: true, val: (r) => +r.id, html: (r) => `<span class="muted">${r.id}</span>` },
-  deal:     { label: 'Negócio', val: (r) => r.title, html: (r) => `<div class="deal"><b title="${esc(r.title)}">${esc(r.title)}</b><small>${esc(r.company || 'Sem empresa')}${r.emp ? ` · ${esc(r.emp)}` : ''}</small></div>` },
+  deal:     { label: 'Negócio', val: (r) => r.title, html: (r) => `<div class="deal"><a class="t-link deal-link" href="${dealUrl(r.id)}" target="_blank" rel="noopener" data-action="bitrix" data-val="${r.id}" title="Abrir no Bitrix24: ${esc(r.title)}"><span class="tl">${esc(r.title)}</span>${ic('external')}</a><small>${esc(r.company || 'Sem empresa')}${r.emp ? ` · ${esc(r.emp)}` : ''}</small></div>` },
   sit:      { label: 'Situação', val: (r) => SIT_PRIORIDADE.indexOf(r.sit), html: (r) => badge(r.sit) },
   prio:     { label: 'Prioridade', val: (r) => ({ alta: 0, media: 1, baixa: 2 }[r.prio] ?? null), html: (r) => (r.prio ? `<span style="color:${PRIO[r.prio].color};font-weight:600">${PRIO[r.prio].label}</span>` : '<span class="muted">—</span>') },
   product:  { label: 'Produto', val: (r) => r.product, html: (r) => `<span class="ell" title="${esc(r.product)}">${esc(r.product)}</span>` },
@@ -964,6 +963,38 @@ function pageVencidas() {
   ${table(rows, 'vencidas', 'Homologações vencidas', 'O GC precisa registrar o resultado real até a data de encerramento.')}`;
 }
 
+// Motivos de reprovação do GC: uma linha por responsável; clicar abre os cards reprovados (card, motivo, data)
+const repDate = (r) => r.decisao || r.moved || null;
+function reprovTable(list) {
+  if (!list.length) return '<div class="empty">Nenhuma reprovação do GC com esses filtros.</div>';
+  const groups = groupBy(list, (r) => r.respId || '_', (r) => r.resp || 'Sem responsável').map((g) => {
+    const rows = [...g.rows].sort((a, b) => (repDate(b)?.getTime() || 0) - (repDate(a)?.getTime() || 0));
+    const mot = groupBy(rows, (r) => (r.motivoRep || '').toLowerCase(), (r) => r.motivoRep).sort((a, b) => b.rows.length - a.rows.length)[0];
+    return { ...g, rows, top: mot && mot.label ? mot.label : '', last: repDate(rows[0]), valor: sumMoney(rows) };
+  }).sort((a, b) => b.rows.length - a.rows.length || a.label.localeCompare(b.label, 'pt-BR'));
+  const total = list.length, max = Math.max(1, ...groups.map((g) => g.rows.length));
+  const body = groups.map((g) => {
+    const open = state.openRep.has(g.key), n = g.rows.length;
+    const sub = open ? `<tr class="detail"><td colspan="7"><div class="rep-sub"><table>
+        <thead><tr><th>Card</th><th>Motivo da reprovação</th><th>Data</th></tr></thead>
+        <tbody>${g.rows.map((r) => `<tr>
+          <td><a class="t-link" href="${dealUrl(r.id)}" target="_blank" rel="noopener" data-action="bitrix" data-val="${r.id}" title="Abrir no Bitrix24"><span class="tl">${esc(r.title)}</span>${ic('external')}</a></td>
+          <td>${r.motivoRep ? esc(r.motivoRep) : '<span class="muted">Sem motivo informado</span>'}</td>
+          <td class="nw">${fmtD(repDate(r))}</td></tr>`).join('')}</tbody></table></div></td></tr>` : '';
+    return `<tr class="row${open ? ' open' : ''}" data-action="rtoggle" data-val="${esc(g.key)}" tabindex="0" aria-expanded="${open}" title="Clique para ver os cards reprovados">
+      <td><span class="chev">${ic('chevRight')}</span></td>
+      <td class="rname">${esc(g.label)}</td>
+      <td class="r"><span class="rbar"><i style="width:${Math.round((n / max) * 100)}%"></i></span><b>${n}</b></td>
+      <td class="r">${pct(n, total)}</td>
+      <td class="r">${money(g.valor)}</td>
+      <td><span class="ell" style="max-width:260px" title="${esc(g.top)}">${g.top ? esc(g.top) : '<span class="muted">Sem motivo informado</span>'}</span></td>
+      <td>${fmtD(g.last)}</td></tr>${sub}`;
+  }).join('');
+  return `<div class="table-wrap rep-table"><table>
+    <thead><tr><th class="nosort" style="width:34px"></th><th>Responsável</th><th class="r">Reprovações</th><th class="r">% do total</th><th class="r">Valor reprovado</th><th>Motivo mais comum</th><th>Última reprovação</th></tr></thead>
+    <tbody>${body}</tbody></table></div>`;
+}
+
 function pageConcluidas() {
   const all = filterRows(state.rows);
   const rows = hml(all).filter((r) => r.sit === 'concluida');
@@ -971,7 +1002,6 @@ function pageConcluidas() {
   const nao = rows.filter((r) => r.result === 'nao_aprovada');
   const vc = sumMoney(aprov), vn = sumMoney(nao);
   const reprovGC = all.filter((r) => r.sit === 'reprovada_gc');
-  const motivos = groupBy(reprovGC, (r) => (r.motivoRep || 'Sem motivo informado').toLowerCase(), (r) => r.motivoRep || 'Sem motivo informado');
   const prox = groupBy(rows.filter((r) => r.proxAcao), (r) => r.proxAcao, (r) => r.proxAcao)
     .map((g) => ({ key: null, label: g.label, total: g.rows.length, segs: [{ v: g.rows.length, color: 'var(--bar)', label: g.label }] }));
   const rowsNoProd = hml(filterRows(state.rows, { skipProd: true })).filter((r) => r.sit === 'concluida');
@@ -993,8 +1023,7 @@ function pageConcluidas() {
     ${chartCard('Próxima ação comercial', 'Definida pelo fluxo depois do resultado', hbars(prox))}
   </div>
   <div class="charts even" style="grid-template-columns:1fr">
-    ${chartCard('Motivos de reprovação do GC', 'Solicitações que o GC reprovou antes de a homologação começar',
-      motivos.length ? `<div class="reasons">${motivos.slice(0, 8).map((g) => `<div class="reason"><span>${esc(g.label)}</span><span class="n">${g.rows.length}</span></div>`).join('')}</div>` : '<div class="empty">Nenhuma reprovação do GC com esses filtros.</div>')}
+    ${chartCard('Motivos de reprovação do GC', 'Solicitações que o GC reprovou antes de a homologação começar. Clique no responsável para ver os cards, o motivo e a data.', reprovTable(reprovGC))}
   </div>
   ${table(rows, 'concluidas', 'Homologações concluídas')}`;
 }
@@ -1079,7 +1108,7 @@ function renderFilters() {
     ['prod', 'Produto', state.f.prod ? prodLabel : ''], ['tipo', 'Tipo', state.f.tipo],
     ['sit', 'Situação', state.f.sit && SIT[state.f.sit] ? SIT[state.f.sit].label : ''],
   ].filter(([, , v]) => v);
-  const any = active.length || state.f.period !== 'all' || state.f.busca;
+  const any = active.length || state.f.period !== 'all';
   const open = state.filtersOpen;
   $('filters').hidden = state.page === 'ajuda';
   $('filters').innerHTML = `
@@ -1087,7 +1116,6 @@ function renderFilters() {
       <select class="control" data-filter="period" aria-label="Período">
         ${PERIODS.map(([v, l]) => `<option value="${v}" ${state.f.period === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
       ${custom}
-      <div class="f-search">${ic('search')}<input type="search" class="control" data-filter="busca" placeholder="Buscar negócio, empresa ou ID" value="${esc(state.f.busca)}" aria-label="Buscar"></div>
       <button class="btn${open ? ' on' : ''}" data-action="filtersToggle" aria-expanded="${open}">${ic('sliders')}Filtros${active.length ? `<span class="f-count">${active.length}</span>` : ''}</button>
       ${any ? '<button class="btn ghost" data-action="clear">Limpar</button>' : ''}
     </div>
@@ -1238,7 +1266,6 @@ function bind() {
     render();
   });
   document.addEventListener('input', (e) => {
-    if (e.target.dataset.filter === 'busca') { state.f.busca = e.target.value; resetPg(); render({ keepFilters: true }); }
     if (e.target.id === 'prodSearch') { state.combo.q = e.target.value; $('comboList').innerHTML = comboList(); }
   });
   document.addEventListener('click', (e) => {
@@ -1290,9 +1317,10 @@ function bind() {
         render({ keepFilters: true });
         document.querySelector(`tr.row[data-val="${v}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); break;
       }
+      case 'rtoggle': if (e.target.closest('a,button')) break; state.openRep.has(v) ? state.openRep.delete(v) : state.openRep.add(v); render({ keepFilters: true }); break;
       case 'bitrix': e.preventDefault(); e.stopPropagation(); openDeal(v); break;
       case 'clear':
-        state.f = { period: 'all', de: '', ate: '', emp: '', resp: '', prod: '', tipo: '', sit: '', busca: '' };
+        state.f = { period: 'all', de: '', ate: '', emp: '', resp: '', prod: '', tipo: '', sit: '' };
         resetPg(); render(); break;
       default: break;
     }
@@ -1353,10 +1381,68 @@ function bind() {
 
 let fitTimer;
 function fit() {
+  syncSideProbe();
   if (state.demo || typeof BX24 === 'undefined') return;
   clearTimeout(fitTimer);
-  fitTimer = setTimeout(() => { try { BX24.fitWindow(); } catch (e) { /* fora do Bitrix */ } }, 60);
+  fitTimer = setTimeout(() => { try { BX24.fitWindow(); } catch (e) { /* fora do Bitrix */ } syncSideProbe(); }, 60);
 }
+
+// ============================================================ menu lateral fixo
+// Fora do Bitrix a página rola normalmente e o CSS (position: sticky) já mantém o menu parado.
+// Dentro do Bitrix o iframe é esticado até o fim do conteúdo (BX24.fitWindow): quem rola é a página do Bitrix, não esta,
+// e o sticky não tem onde grudar. Então medimos que parte do iframe está visível na tela (IntersectionObserver enxerga
+// a janela do Bitrix mesmo em outro domínio) e deslocamos o menu para acompanhar a rolagem.
+const SIDE = { probe: null, io: null, vis: new Map(), h: 0, on: false };
+function sideFitted() {
+  return window.top !== window && window.innerHeight >= document.documentElement.scrollHeight - 4;
+}
+function placeSide() {
+  const inner = document.querySelector('.side-inner');
+  if (!inner) return;
+  if (!SIDE.on || !SIDE.vis.size) { inner.style.transform = ''; return; }
+  let top = Infinity;
+  SIDE.vis.forEach((r) => { if (r.top < top) top = r.top; });
+  const room = Math.max(0, $('page').closest('.shell').offsetHeight - inner.offsetHeight);
+  const y = Math.max(0, Math.min(top === Infinity ? 0 : Math.round(top), room));
+  inner.style.transform = y ? `translateY(${y}px)` : '';
+}
+function syncSideProbe() {
+  const on = typeof IntersectionObserver !== 'undefined' && window.innerWidth > 860 && sideFitted();
+  const shell = document.querySelector('.shell');
+  const h = shell ? shell.offsetHeight : 0;
+  document.body.classList.toggle('side-follow', on);
+  if (!on) {
+    SIDE.on = false;
+    if (SIDE.io) { SIDE.io.disconnect(); SIDE.io = null; }
+    SIDE.probe?.remove(); SIDE.probe = null; SIDE.vis.clear(); SIDE.h = 0;
+    placeSide();
+    return;
+  }
+  if (SIDE.on && SIDE.h === h) return;
+  SIDE.on = true; SIDE.h = h;
+  SIDE.io?.disconnect(); SIDE.probe?.remove(); SIDE.vis.clear();
+  // tiras de 160px cobrindo a página inteira: cada uma avisa quanto dela está à vista, com precisão de poucos pixels
+  const STRIP = 160;
+  const probe = document.createElement('div');
+  probe.className = 'side-probe';
+  probe.style.height = `${h}px`;
+  const thresholds = Array.from({ length: 51 }, (_, i) => i / 50);
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach((en) => {
+      if (en.isIntersecting && en.intersectionRect.height > 0) SIDE.vis.set(en.target, { top: en.intersectionRect.top });
+      else SIDE.vis.delete(en.target);
+    });
+    placeSide();
+  }, { threshold: thresholds });
+  for (let y = 0; y < h; y += STRIP) {
+    const t = document.createElement('i');
+    t.style.top = `${y}px`; t.style.height = `${Math.min(STRIP, h - y)}px`;
+    probe.appendChild(t); io.observe(t);
+  }
+  document.body.appendChild(probe);
+  SIDE.probe = probe; SIDE.io = io;
+}
+window.addEventListener('resize', () => syncSideProbe());
 
 async function load() {
   $('errorBox').innerHTML = '';
