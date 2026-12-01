@@ -444,3 +444,11 @@ tr.detail td { background: var(--card-2); padding: 0; border-top: 0; white-space
 .fn-foot b { color: var(--text); font-weight: 600; }
 .fn-foot em { font-style: normal; color: var(--text-3); }
 @media (max-width: 640px) { .fn-row, .fn-link { grid-template-columns: 96px minmax(0, 1fr) 118px; column-gap: 10px; } }
+
+/* funil: visão básica (sem coluna de valor e sem motivos de saída) */
+.fn.basic .fn-row, .fn.basic .fn-link { grid-template-columns: 150px minmax(0, 1fr); }
+.fn.basic .fn-link { min-height: 32px; }
+.fn.basic .fn-row { min-height: 44px; }
+.fn-toggle svg.i { width: 14px; height: 14px; color: var(--text-3); transition: transform .2s ease; }
+.fn-toggle[aria-expanded="true"] svg.i { transform: rotate(180deg); }
+@media (max-width: 640px) { .fn.basic .fn-row, .fn.basic .fn-link { grid-template-columns: 96px minmax(0, 1fr); } }

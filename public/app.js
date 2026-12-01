@@ -129,6 +129,7 @@ const state = {
 
   open: new Set(),
   filtersOpen: false,
+  funnelDetail: false,   // funil: visão básica por padrão; o botão abre os detalhes
   combo: { open: false, q: '' },
 };
 
@@ -443,7 +444,7 @@ function chartResponsaveis(rows, keys = ['vencida', 'proxima', 'em_dia', 'sem_pr
 
 // funil do processo: cada etapa é uma barra centrada que vai afunilando.
 // Entre uma etapa e a seguinte, o "gargalo" mostra quantos saíram do caminho e por quê.
-function funnel(all) {
+function funnel(all, detail = false) {
   const steps = [
     { label: 'Solicitações enviadas ao GC', short: 'Solicitações', rule: 'Negócios que pediram aprovação ao GC ou já têm Data de Início.',
       rs: all.filter((r) => r.gc || r.isHml) },
@@ -481,7 +482,7 @@ function funnel(all) {
     return [...m.values()].sort((a, b) => b.rs.length - a.rs.length);
   };
 
-  let html = `<div class="fn" role="img" aria-label="Funil do processo: ${steps.map((s) => `${s.label} ${s.rs.length}`).join(', ')}">`;
+  let html = `<div class="fn${detail ? ' detail' : ' basic'}" role="img" aria-label="Funil do processo: ${steps.map((s) => `${s.label} ${s.rs.length}`).join(', ')}">`;
   let worst = null;
   steps.forEach((s, i) => {
     const n = s.rs.length, v = sumMoney(s.rs), w = W(n);
@@ -503,9 +504,9 @@ function funnel(all) {
       html += `<div class="fn-link" tabindex="0" ${t}>
         <span></span>
         <span class="fn-neck"><i style="clip-path:polygon(${a}% 0,${100 - a}% 0,${100 - b}% 100%,${b}% 100%);background:linear-gradient(180deg,color-mix(in srgb, ${colorOf(i - 1)} 28%, transparent),color-mix(in srgb, ${colorOf(i)} 28%, transparent))"></i><span class="fn-conv">${ic('chevDown')}${pct(n, prev.rs.length)}</span></span>
-        <span class="fn-lost">${lost.length
+        ${detail ? `<span class="fn-lost">${lost.length
           ? `<b>−${lost.length}</b><span class="fn-chips">${groups.map((g) => `<span title="${esc(g.lg)}"><i style="background:${g.c}"></i>${esc(g.sh)} <b>${g.rs.length}</b></span>`).join('')}</span>`
-          : '<span class="muted">ninguém saiu</span>'}</span>
+          : '<span class="muted">ninguém saiu</span>'}</span>` : ''}
       </div>`;
     }
 
@@ -523,14 +524,14 @@ function funnel(all) {
     html += `<div class="fn-row" tabindex="0" ${t}>
       <span class="fn-name">${s.label}</span>
       <span class="fn-wrap"><span class="fn-bar${n ? '' : ' zero'}${i === last ? ' final' : ''}" style="width:${w}%;${n && i !== last ? `background:${colorOf(i)}` : ''}">${n}</span></span>
-      <span class="fn-val"><b>${money(v)}</b><small>${i === 0 ? 'ponto de partida' : `${pct(n, first)} do início`}</small></span>
+      ${detail ? `<span class="fn-val"><b>${money(v)}</b><small>${i === 0 ? 'ponto de partida' : `${pct(n, first)} do início`}</small></span>` : ''}
     </div>`;
   });
   html += '</div>';
 
   html += `<div class="fn-foot">
     <span>Conversão total <b>${pct(steps[last].rs.length, first)}</b> <em>chegaram à aprovação do cliente</em></span>
-    ${worst ? `<span>Maior queda <b>${esc(worst.from)} → ${esc(worst.to)}</b> <em>−${Math.round(worst.drop * 100)}%</em></span>` : ''}
+    ${detail && worst ? `<span>Maior queda <b>${esc(worst.from)} → ${esc(worst.to)}</b> <em>−${Math.round(worst.drop * 100)}%</em></span>` : ''}
   </div>`;
   return html;
 }
@@ -834,7 +835,8 @@ function pageGeral() {
         rows: [['Aprovadas', aprov.length, 'var(--s-ok)'], ['Com resultado registrado', comRes.length]], rule: 'Aprovadas ÷ todas com resultado (inclui Sem retorno).' }) })}
   </div>
   <div class="charts funnel-row">
-    ${chartCard('Funil do processo', 'Quantos negócios chegam a cada etapa, da solicitação ao GC até a aprovação do cliente. Passe o mouse em uma etapa, ou entre duas etapas, para ver o detalhe do que ficou pelo caminho.', funnel(all))}
+    ${chartCard('Funil do processo', 'Quantos negócios chegam a cada etapa, da solicitação ao GC até a aprovação do cliente. Passe o mouse em uma etapa, ou entre duas etapas, para ver o detalhe do que ficou pelo caminho.', funnel(all, state.funnelDetail),
+      `<button class="btn sm fn-toggle" data-action="funnelDetail" aria-expanded="${state.funnelDetail}">${state.funnelDetail ? 'Ver menos' : 'Ver mais detalhes'}${ic('chevDown')}</button>`)}
     ${chartCard('Precisa de atenção', 'Vencidas e mais perto do limite', attentionList(rows))}
   </div>
   <div class="charts even">
@@ -1210,6 +1212,7 @@ function bind() {
     const v = el.dataset.val;
     switch (el.dataset.action) {
       case 'combo': state.combo.open = !state.combo.open; state.combo.q = ''; renderFilters(); if (state.combo.open) $('prodSearch')?.focus(); break;
+      case 'funnelDetail': state.funnelDetail = !state.funnelDetail; render({ keepFilters: true }); break;
       case 'filtersToggle': state.filtersOpen = !state.filtersOpen; state.combo.open = false; renderFilters(); break;
       case 'unfilter': state.f[v] = ''; resetPg(); render(); break;
       case 'pickProd': state.f.prod = v; state.combo.open = false; resetPg(); render(); break;
