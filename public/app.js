@@ -441,30 +441,98 @@ function chartResponsaveis(rows, keys = ['vencida', 'proxima', 'em_dia', 'sem_pr
   return legend(used, SIT) + hbars(items, { action: 'resp' });
 }
 
-// funil do processo
+// funil do processo: cada etapa é uma barra centrada que vai afunilando.
+// Entre uma etapa e a seguinte, o "gargalo" mostra quantos saíram do caminho e por quê.
 function funnel(all) {
   const steps = [
-    ['Solicitações enviadas ao GC', all.filter((r) => r.gc || r.isHml)],
-    ['Aprovadas pelo GC', all.filter((r) => r.gc === 'aprovado' || r.isHml)],
-    ['Homologação iniciada', all.filter((r) => r.isHml)],
-    ['Resultado registrado', all.filter((r) => r.result)],
-    ['Aprovadas pelo cliente', all.filter((r) => r.result === 'aprovada')],
+    { label: 'Solicitações enviadas ao GC', short: 'Solicitações', rule: 'Negócios que pediram aprovação ao GC ou já têm Data de Início.',
+      rs: all.filter((r) => r.gc || r.isHml) },
+    { label: 'Aprovadas pelo GC', short: 'Aprovadas pelo GC', rule: 'O GC aprovou a solicitação (ou a homologação já começou).',
+      rs: all.filter((r) => r.gc === 'aprovado' || r.isHml) },
+    { label: 'Homologação iniciada', short: 'Iniciadas', rule: 'Tem Data de Início da Homologação preenchida.',
+      rs: all.filter((r) => r.isHml) },
+    { label: 'Resultado registrado', short: 'Com resultado', rule: 'Resultado preenchido: Aprovada, Não aprovada ou Sem retorno/Vencida.',
+      rs: all.filter((r) => r.isHml && r.result) },
+    { label: 'Aprovadas pelo cliente', short: 'Aprovadas pelo cliente', rule: 'Resultado da homologação = Aprovada.',
+      rs: all.filter((r) => r.isHml && r.result === 'aprovada') },
   ];
-  const max = Math.max(1, steps[0][1].length);
-  const reprov = all.filter((r) => r.gc === 'reprovado').length;
-  const pend = all.filter((r) => r.sit === 'aguardando_gc').length;
-  let html = '<div class="funnel">';
-  steps.forEach(([label, rs], i) => {
-    const prevN = i > 0 ? steps[i - 1][1].length : 0;
-    const rows = [['Valor', money(sumMoney(rs))]];
-    if (i > 0) rows.unshift(['Da etapa anterior', pct(rs.length, prevN)]);
-    if (i === 0) rows.push(['Reprovadas pelo GC', reprov, SIT.reprovada_gc.color], ['Aguardando o GC', pend, SIT.aguardando_gc.color]);
-    html += `<div class="f-row" ${tip(tipCard({ head: [label, rs.length], rows }))}>
-      <span class="f-name">${label}</span>
-      <span class="f-track"><span class="f-bar" style="width:${(rs.length / max) * 100}%;opacity:${1 - i * 0.12}"></span></span>
-      <span class="f-v">${rs.length}</span></div>`;
+  const first = steps[0].rs.length;
+  if (!first) return '<div class="empty">Nada para mostrar com esses filtros.</div>';
+  const W = (n) => Math.max(12, (n / first) * 100);   // largura mínima para o número caber na barra
+  const last = steps.length - 1;
+  const colorOf = (i) => (i === last ? 'var(--s-ok)' : `color-mix(in srgb, var(--fun) ${100 - i * 6}%, var(--card))`);
+
+  // por que cada negócio não passou para a etapa seguinte: [chave, rótulo curto, rótulo longo, cor]
+  const WHY = [
+    (r) => (r.sit === 'reprovada_gc' ? ['rep', 'reprovadas', 'Reprovadas pelo GC', SIT.reprovada_gc.color]
+      : r.sit === 'aguardando_gc' ? ['gc', 'aguardando GC', 'Aguardando decisão do GC', SIT.aguardando_gc.color]
+      : ['enc', 'encerradas', 'Encerradas sem decisão do GC', SIT.encerrada.color]),
+    (r) => (r.sit === 'aguardando_inicio' ? ['ini', 'aguardando início', 'Aprovadas, ainda sem data de início', SIT.aguardando_inicio.color]
+      : ['enc', 'encerradas', 'Encerradas antes de iniciar', SIT.encerrada.color]),
+    (r) => (EM_ANDAMENTO.includes(r.sit) ? ['and', 'em andamento', 'Ainda em andamento', 'var(--s-done)']
+      : r.sit === 'vencida' ? ['ven', 'vencidas', 'Vencidas, sem resultado', SIT.vencida.color]
+      : ['enc', 'encerradas', 'Encerradas sem resultado', SIT.encerrada.color]),
+    (r) => (r.result === 'nao_aprovada' ? ['nao', 'não aprovadas', 'Não aprovadas pelo cliente', RES.nao_aprovada.color]
+      : ['sem', 'sem retorno', 'Sem retorno / vencidas', RES.sem_retorno.color]),
+  ];
+  const groupBy2 = (rows, fn) => {
+    const m = new Map();
+    rows.forEach((r) => { const [k, sh, lg, c] = fn(r); if (!m.has(k)) m.set(k, { sh, lg, c, rs: [] }); m.get(k).rs.push(r); });
+    return [...m.values()].sort((a, b) => b.rs.length - a.rs.length);
+  };
+
+  let html = `<div class="fn" role="img" aria-label="Funil do processo: ${steps.map((s) => `${s.label} ${s.rs.length}`).join(', ')}">`;
+  let worst = null;
+  steps.forEach((s, i) => {
+    const n = s.rs.length, v = sumMoney(s.rs), w = W(n);
+
+    if (i > 0) {
+      const prev = steps[i - 1], pw = W(prev.rs.length);
+      const keep = new Set(s.rs);
+      const lost = prev.rs.filter((r) => !keep.has(r));
+      const groups = groupBy2(lost, WHY[i - 1]);
+      const drop = prev.rs.length ? lost.length / prev.rs.length : 0;
+      if (lost.length && (!worst || drop > worst.drop)) worst = { drop, from: prev.short, to: s.short };
+      const a = (100 - pw) / 2, b = (100 - w) / 2;
+      const t = tip(tipCard({
+        head: [`${prev.short} → ${s.short}`, lost.length ? `−${lost.length}` : '0'],
+        rows: [['Avançaram', `${n} (${pct(n, prev.rs.length)})`],
+          ...groups.map((g) => [esc(g.lg), `${g.rs.length} · ${money(sumMoney(g.rs))}`, g.c])],
+        rule: lost.length ? `Valor que ficou pelo caminho: ${money(sumMoney(lost))}.` : 'Nenhum negócio ficou pelo caminho nesta etapa.',
+      }));
+      html += `<div class="fn-link" tabindex="0" ${t}>
+        <span></span>
+        <span class="fn-neck"><i style="clip-path:polygon(${a}% 0,${100 - a}% 0,${100 - b}% 100%,${b}% 100%);background:linear-gradient(180deg,color-mix(in srgb, ${colorOf(i - 1)} 28%, transparent),color-mix(in srgb, ${colorOf(i)} 28%, transparent))"></i><span class="fn-conv">${ic('chevDown')}${pct(n, prev.rs.length)}</span></span>
+        <span class="fn-lost">${lost.length
+          ? `<b>−${lost.length}</b><span class="fn-chips">${groups.map((g) => `<span title="${esc(g.lg)}"><i style="background:${g.c}"></i>${esc(g.sh)} <b>${g.rs.length}</b></span>`).join('')}</span>`
+          : '<span class="muted">ninguém saiu</span>'}</span>
+      </div>`;
+    }
+
+    const prevN = i > 0 ? steps[i - 1].rs.length : null;
+    const t = tip(tipCard({
+      head: [s.label, n],
+      rows: [
+        ...(prevN != null ? [['Da etapa anterior', pct(n, prevN)]] : []),
+        ['Do início do processo', pct(n, first)],
+        ['Valor', money(v)],
+        ...(n ? [['Média por negócio', money(v / n)]] : []),
+      ],
+      rule: s.rule,
+    }));
+    html += `<div class="fn-row" tabindex="0" ${t}>
+      <span class="fn-name">${s.label}</span>
+      <span class="fn-wrap"><span class="fn-bar${n ? '' : ' zero'}${i === last ? ' final' : ''}" style="width:${w}%;${n && i !== last ? `background:${colorOf(i)}` : ''}">${n}</span></span>
+      <span class="fn-val"><b>${money(v)}</b><small>${i === 0 ? 'ponto de partida' : `${pct(n, first)} do início`}</small></span>
+    </div>`;
   });
-  return `${html}</div>`;
+  html += '</div>';
+
+  html += `<div class="fn-foot">
+    <span>Conversão total <b>${pct(steps[last].rs.length, first)}</b> <em>chegaram à aprovação do cliente</em></span>
+    ${worst ? `<span>Maior queda <b>${esc(worst.from)} → ${esc(worst.to)}</b> <em>−${Math.round(worst.drop * 100)}%</em></span>` : ''}
+  </div>`;
+  return html;
 }
 
 // lista "precisa de atenção"
@@ -765,8 +833,8 @@ function pageGeral() {
       tipHtml: tipCard({ head: 'Aprovação pelo cliente', bar: share(aprov.length, comRes.length), color: 'var(--s-ok)',
         rows: [['Aprovadas', aprov.length, 'var(--s-ok)'], ['Com resultado registrado', comRes.length]], rule: 'Aprovadas ÷ todas com resultado (inclui Sem retorno).' }) })}
   </div>
-  <div class="charts">
-    ${chartCard('Funil do processo', 'Da solicitação ao GC até a aprovação do cliente', funnel(all))}
+  <div class="charts funnel-row">
+    ${chartCard('Funil do processo', 'Quantos negócios chegam a cada etapa, da solicitação ao GC até a aprovação do cliente. Passe o mouse em uma etapa, ou entre duas etapas, para ver o detalhe do que ficou pelo caminho.', funnel(all))}
     ${chartCard('Precisa de atenção', 'Vencidas e mais perto do limite', attentionList(rows))}
   </div>
   <div class="charts even">
