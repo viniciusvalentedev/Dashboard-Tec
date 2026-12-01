@@ -96,6 +96,11 @@ svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none;
 h1 { font-size: 22px; font-weight: 600; margin: 0; letter-spacing: -.01em; }
 .top-sub { color: var(--text-2); margin: 3px 0 0; font-size: 13px; }
 .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.brand-logo { display: inline-flex; align-items: center; height: 36px; margin-left: 10px; padding-left: 16px; border-left: 1px solid var(--border-strong); }
+.brand-logo img { height: 19px; width: auto; display: block; }
+.brand-logo .logo-light { display: none; }
+:root[data-theme="light"] .brand-logo .logo-dark { display: none; }
+:root[data-theme="light"] .brand-logo .logo-light { display: block; }
 .updated { display: inline-flex; align-items: center; gap: 7px; color: var(--text-2); font-size: 12.5px; margin-right: 6px; }
 .updated::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--s-ok); }
 .btn, .icon-btn {
