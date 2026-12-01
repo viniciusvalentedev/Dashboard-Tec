@@ -776,6 +776,47 @@ function pageGeral() {
   ${table(rows, 'geral', 'Todas as homologações')}`;
 }
 
+// gráfico: prazo restante das homologações em andamento, em faixas de dias
+function chartPrazo(rows) {
+  const PROR = 'color-mix(in srgb, var(--s-ok) 55%, transparent)';
+  const L = (d) => rows.filter((r) => r.diasRestantes != null && r.sit !== 'sem_prazo' && d(r.diasRestantes));
+  const items = [
+    { label: '0 a 7 dias', rs: L((d) => d <= 7), color: SIT.proxima.color, sit: 'proxima' },
+    { label: '8 a 15 dias', rs: L((d) => d > 7 && d <= CFG.PROXIMO_DIAS), color: SIT.proxima.color, sit: 'proxima' },
+    { sep: true },
+    { label: '16 a 22 dias', rs: L((d) => d > CFG.PROXIMO_DIAS && d <= 22), color: SIT.em_dia.color, sit: 'em_dia' },
+    { label: '23 a 30 dias', rs: L((d) => d > 22 && d <= 30), color: SIT.em_dia.color, sit: 'em_dia' },
+    { label: 'Mais de 30 dias', tag: 'prorrogadas', rs: L((d) => d > 30), color: PROR, sit: 'em_dia' },
+    { label: 'Sem Data Limite', rs: rows.filter((r) => r.sit === 'sem_prazo'), color: SIT.sem_prazo.color, sit: 'sem_prazo', hideEmpty: true },
+  ].filter((it) => it.sep || !it.hideEmpty || it.rs.length);
+  const max = Math.max(1, ...items.filter((it) => !it.sep).map((it) => it.rs.length));
+  const lg = [
+    [SIT.proxima.color, `Próximo do vencimento (até ${CFG.PROXIMO_DIAS} dias)`],
+    [SIT.em_dia.color, 'Em dia'], [PROR, 'Em dia, prorrogada'],
+    ...(rows.some((r) => r.sit === 'sem_prazo') ? [[SIT.sem_prazo.color, 'Aguardando prazo']] : []),
+  ];
+  const legendHtml = `<div class="legend">${lg.map(([c, l]) => `<span><i style="background:${c}"></i>${l}</span>`).join('')}</div>`;
+  const body = items.map((it) => {
+    if (it.sep) return `<div class="pz-sep"><span>Alerta · ${CFG.PROXIMO_DIAS} dias</span></div>`;
+    const n = it.rs.length, v = sumMoney(it.rs);
+    const alta = it.rs.filter((r) => r.prio === 'alta').length;
+    const menor = n ? Math.min(...it.rs.map((r) => r.diasRestantes ?? Infinity)) : null;
+    const t = tip(tipCard({
+      head: [it.label, n], color: it.color,
+      rows: [['Valor', money(v)],
+        ...(alta ? [['Prioridade alta', alta, 'var(--s-late)']] : []),
+        ...(menor != null && isFinite(menor) ? [['Menor prazo', menor === 0 ? 'vence hoje' : plural(menor, 'dia', 'dias')]] : [])],
+      rule: n ? 'Clique para ver na tabela.' : '',
+    }));
+    return `<button class="pz-row${n ? '' : ' zero'}" ${n ? `data-action="tsitGo" data-val="${it.sit}"` : 'disabled'} ${t}>
+      <span class="pz-name">${it.label}${it.tag ? `<small>${it.tag}</small>` : ''}</span>
+      <span class="pz-rail"><span class="pz-bar" style="width:${(n / max) * 100}%;background:${it.color}"></span></span>
+      <span class="pz-v"><b>${n}</b><small>${n ? money(v) : '—'}</small></span>
+    </button>`;
+  }).join('');
+  return legendHtml + `<div class="pz">${body}</div>`;
+}
+
 function pageAndamento() {
   const all = filterRows(state.rows);
   const rows = hml(all).filter((r) => EM_ANDAMENTO.includes(r.sit));
@@ -789,17 +830,6 @@ function pageAndamento() {
   const tmL = rows.filter((r) => r.diasAndamento != null);
   const tm = tmL.length ? Math.round(sum(tmL, (r) => r.diasAndamento) / tmL.length) : null;
 
-  // prazo restante em faixas
-  const withLimit = rows.filter((r) => r.diasRestantes != null);
-  const faixas = [
-    ['0 a 7 dias', (d) => d <= 7, 'var(--s-warn)'], ['8 a 15 dias', (d) => d > 7 && d <= 15, 'var(--s-warn)'],
-    ['16 a 22 dias', (d) => d > 15 && d <= 22, 'var(--s-ok)'], ['23 a 30 dias', (d) => d > 22 && d <= 30, 'var(--s-ok)'],
-    ['Mais de 30 (prorrogadas)', (d) => d > 30, 'var(--s-ok)'],
-  ];
-  const faixaItems = faixas.map(([l, fn, c]) => {
-    const rs = withLimit.filter((r) => fn(r.diasRestantes));
-    return { key: null, label: l, total: rs.length, segs: [{ v: rs.length, color: c, label: l }], tipRows: [['Valor', money(sumMoney(rs))]] };
-  });
   const semPrazo = rows.filter((r) => r.sit === 'sem_prazo').length;
 
   const gcList = gc.length ? `<div class="alist">${gc.sort((a, b) => (b.diasNoGC ?? 0) - (a.diasNoGC ?? 0)).slice(0, 6).map((r) =>
@@ -828,7 +858,7 @@ function pageAndamento() {
       tipHtml: tipCard({ head: 'Tempo médio em aberto', rows: [['Prazo padrão', '30 dias'], ['Consideradas', tmL.length]], rule: 'Média de dias desde a Data de Início.' }) })}
   </div>
   <div class="charts">
-    ${chartCard('Prazo restante', `Dias até a Data Limite.${semPrazo ? ` ${plural(semPrazo, 'homologação ainda sem prazo calculado', 'homologações ainda sem prazo calculado')}.` : ''}`, hbars(faixaItems))}
+    ${chartCard('Prazo restante', `Quantos dias faltam para a Data Limite de cada homologação em andamento. A linha tracejada marca o alerta de ${CFG.PROXIMO_DIAS} dias. Clique numa faixa para ver os negócios na tabela.`, chartPrazo(rows))}
     ${chartCard('Solicitações paradas no GC', 'Há mais tempo aguardando a decisão primeiro. Clique para abrir no Bitrix', gcList)}
   </div>
   ${table(rows, 'andamento', 'Homologações em andamento')}`;
@@ -1119,6 +1149,9 @@ function bind() {
       case 'resp': state.f.resp = state.f.resp === v ? '' : v; resetPg(); render(); break;
       case 'pg': state.pg[state.page] = +v; render({ keepFilters: true }); document.getElementById('tabela')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); break;
       case 'tsit': state.tsit[state.page] = v; state.pg[state.page] = 0; render({ keepFilters: true }); break;
+      case 'tsitGo':   // gráfico de prazo: mostra na tabela só a situação da faixa clicada
+        state.tsit[state.page] = v; state.pg[state.page] = 0; render({ keepFilters: true });
+        document.getElementById('tabela')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); break;
       case 'stToggle': {
         const d = $('stDrop'); const open = !d.classList.contains('open');
         d.classList.toggle('open', open); el.setAttribute('aria-expanded', open);

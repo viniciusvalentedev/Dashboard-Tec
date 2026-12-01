@@ -404,3 +404,21 @@ tr.detail td { background: var(--card-2); padding: 0; border-top: 0; white-space
   .main { padding: 16px; }
   .det { grid-template-columns: 1fr; padding-left: 18px; }
 }
+
+/* gráfico de prazo restante */
+.pz { display: flex; flex-direction: column; gap: 2px; }
+.pz-row { display: grid; grid-template-columns: 150px 1fr 118px; align-items: center; gap: 14px; width: 100%; padding: 8px 8px; margin: 0 -8px; width: calc(100% + 16px); border: 0; background: none; border-radius: 8px; text-align: left; cursor: pointer; transition: background .12s; }
+.pz-row:hover:not(:disabled) { background: var(--hover); }
+.pz-row:disabled { cursor: default; }
+.pz-name { font-size: 13px; display: flex; flex-direction: column; line-height: 1.25; }
+.pz-name small { font-size: 11.5px; color: var(--text-3); }
+.pz-rail { height: 12px; border-radius: 4px; background: color-mix(in srgb, var(--text-3) 12%, transparent); display: flex; overflow: hidden; }
+.pz-bar { height: 100%; border-radius: 0 4px 4px 0; min-width: 0; transition: width .3s ease; }
+.pz-v { text-align: right; display: flex; flex-direction: column; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.pz-v b { font-size: 14px; font-weight: 600; }
+.pz-v small { font-size: 11.5px; color: var(--text-3); white-space: nowrap; }
+.pz-row.zero .pz-name, .pz-row.zero .pz-v b { color: var(--text-3); }
+.pz-sep { display: grid; grid-template-columns: 150px 1fr 118px; gap: 14px; align-items: center; margin: 2px 0; }
+.pz-sep span { grid-column: 2; display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--s-warn); }
+.pz-sep span::before, .pz-sep span::after { content: ""; flex: 1; border-top: 1px dashed color-mix(in srgb, var(--s-warn) 55%, transparent); }
+.pz-sep span::before { flex: 0 0 0; }
