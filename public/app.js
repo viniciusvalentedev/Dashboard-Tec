@@ -567,14 +567,24 @@ function table(rows, page, title, hint = 'Clique na linha para ver os detalhes d
   const head = `<th class="nosort" style="width:34px"></th>` + cols.map((k) =>
     `<th class="${COLS[k].r ? 'r' : ''}" data-action="sort" data-val="${k}" aria-sort="${sk === k ? (sd > 0 ? 'ascending' : 'descending') : 'none'}">${COLS[k].label}${sk === k ? `<span class="arrow">${sd > 0 ? '↑' : '↓'}</span>` : ''}</th>`).join('');
 
-  // opções de status: Todos + cada situação presente, com a quantidade
+  // botão "Status" com menu: Todos + cada situação presente, com a quantidade
   const sel = tableSit(rows, page);
   const tabs = STATUS_TABS.includes(page) ? (() => {
     const present = SIT_PRIORIDADE.filter((k) => rows.some((r) => r.sit === k));
     if (present.length < 2 && !sel) return '';
-    const opt = (k, label, n, icon = '') => `<button role="tab" aria-selected="${sel === k}" class="st-opt${sel === k ? ' on' : ''}" data-action="tsit" data-val="${k}">${icon}${label}<span class="n">${n}</span></button>`;
-    return `<div class="st-tabs" role="tablist" aria-label="Ver homologações por status">${opt('', 'Todos', rows.length)}${present.map((k) =>
-      opt(k, SIT[k].label, rows.filter((r) => r.sit === k).length, `<span style="color:${SIT[k].color};display:inline-flex">${ic(SIT[k].icon)}</span>`)).join('')}</div>`;
+    const sitIco = (k) => `<span style="color:${SIT[k].color};display:inline-flex">${ic(SIT[k].icon)}</span>`;
+    const opt = (k, label, n, icon = '') => `<button role="option" aria-selected="${sel === k}" class="st-opt${sel === k ? ' on' : ''}" data-action="tsit" data-val="${k}">
+      ${icon || '<span class="st-ico-empty"></span>'}<span class="st-label">${label}</span><span class="n">${n}</span>${sel === k ? `<span class="st-check">${ic('check')}</span>` : '<span class="st-check"></span>'}</button>`;
+    return `<div class="st-drop" id="stDrop">
+      <button class="btn sm st-btn${sel ? ' active' : ''}" data-action="stToggle" aria-haspopup="listbox" aria-expanded="false">
+        ${sel ? sitIco(sel) : ic('layers')}<span>Status</span><span class="st-val">${sel ? SIT[sel].label : 'Todos'}</span><span class="st-chev">${ic('chevDown')}</span>
+      </button>
+      <div class="st-menu" role="listbox" aria-label="Ver homologações por status">
+        ${opt('', 'Todos', rows.length)}
+        <div class="st-sep"></div>
+        ${present.map((k) => opt(k, SIT[k].label, rows.filter((r) => r.sit === k).length, sitIco(k))).join('')}
+      </div>
+    </div>`;
   })() : '';
 
   const ordered = tableOrder(rows, page);
@@ -595,7 +605,7 @@ function table(rows, page, title, hint = 'Clique na linha para ver os detalhes d
   const valorSel = sel ? ` · ${money(sumMoney(ordered))}` : '';
   return `<section class="card table-card" id="tabela">
     <div class="table-top"><h2>${title}<span class="c">${ordered.length}${valorSel}</span></h2>${tabs ? '' : `<p>${hint}</p>`}</div>
-    ${tabs ? `<div class="table-tabs">${tabs}</div>` : ''}
+    ${tabs ? `<div class="table-tools">${tabs}</div>` : ''}
     <div class="table-wrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>
     ${ordered.length ? pager(ordered.length, cur, pages) : ''}</section>`;
 }
@@ -974,6 +984,13 @@ function goPage() {
   window.scrollTo(0, 0);
 }
 
+function closeStatusMenu() {
+  const d = $('stDrop');
+  if (!d || !d.classList.contains('open')) return;
+  d.classList.remove('open');
+  d.querySelector('.st-btn')?.setAttribute('aria-expanded', 'false');
+}
+
 function bind() {
   document.addEventListener('change', (e) => {
     if (e.target.hasAttribute('data-pagesize')) {
@@ -1001,6 +1018,7 @@ function bind() {
       resetPg();
       if (sitLink.getAttribute('href') === `#${state.page}`) { e.preventDefault(); render(); return; }
     }
+    if (!e.target.closest('#stDrop')) closeStatusMenu();
     const el = e.target.closest('[data-action]');
     if (state.combo.open && !e.target.closest('#combo')) { state.combo.open = false; renderFilters(); }
     if (!el) return;
@@ -1012,6 +1030,12 @@ function bind() {
       case 'resp': state.f.resp = state.f.resp === v ? '' : v; resetPg(); render(); break;
       case 'pg': state.pg[state.page] = +v; render({ keepFilters: true }); document.getElementById('tabela')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); break;
       case 'tsit': state.tsit[state.page] = v; state.pg[state.page] = 0; render({ keepFilters: true }); break;
+      case 'stToggle': {
+        const d = $('stDrop'); const open = !d.classList.contains('open');
+        d.classList.toggle('open', open); el.setAttribute('aria-expanded', open);
+        if (open) d.querySelector('.st-opt.on')?.focus({ preventScroll: true });
+        break;
+      }
       case 'valueMode': state.valueMode = v; render({ keepFilters: true }); break;
       case 'sort': {
         const cur = state.sort[state.page] || DEFAULT_SORT[state.page];
@@ -1038,6 +1062,7 @@ function bind() {
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && state.combo.open) { state.combo.open = false; renderFilters(); }
+    if (e.key === 'Escape' && $('stDrop')?.classList.contains('open')) { closeStatusMenu(); $('stDrop').querySelector('.st-btn').focus(); }
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('tr.row, div.aitem')) { e.preventDefault(); e.target.click(); }
   });
   document.addEventListener('mousemove', (e) => {
