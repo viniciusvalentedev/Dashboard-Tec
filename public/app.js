@@ -65,6 +65,8 @@ const ICONS = {
   userCheck: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m16 11 2 2 4-4"/>',
   percent: '<path d="M19 5 5 19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>',
   calendarX: '<path d="M8 2v4M16 2v4"/><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M3 10h18M10 14l4 4M14 14l-4 4"/>',
+  layers: '<path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5M3 17l9 5 9-5"/>',
+  chevLeft: '<path d="m15 18-6-6 6-6"/>',
   rotate: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
 };
 const ic = (name, extra = '') => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true" ${extra}>${ICONS[name] || ''}</svg>`;
@@ -120,7 +122,10 @@ const state = {
   f: { period: 'all', de: '', ate: '', emp: '', resp: '', prod: '', tipo: '', sit: '', busca: '' },
   valueMode: 'abertas',
   sort: {},
-  limit: {},
+  pg: {},                                  // página atual da tabela, por página do dash
+  pageSize: (() => { try { return +localStorage.getItem('dashHml.pageSize') || 10; } catch (e) { return 10; } })(),
+  group: {},                               // tabela agrupada por situação
+
   open: new Set(),
   combo: { open: false, q: '' },
 };
@@ -140,13 +145,12 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const normProd = (s) => (s || '').trim().replace(/\s+/g, ' ');
 const plural = (n, s, p) => `${n} ${n === 1 ? s : p}`;
 const sum = (arr, fn) => arr.reduce((a, x) => a + (fn(x) || 0), 0);
+const sumMoney = (arr) => arr.reduce((a, r) => a + cents(r.valor), 0) / 100;
 const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
-function money(v, compact = true) {
-  if (!compact || Math.abs(v) < 10000) return BRL.format(v || 0);
-  const units = [[1e9, 'bi'], [1e6, 'mi'], [1e3, 'mil']];
-  for (const [n, u] of units) if (Math.abs(v) >= n) return `R$ ${(v / n).toLocaleString('pt-BR', { maximumFractionDigits: v / n >= 100 ? 0 : 1 })} ${u}`;
-  return BRL.format(v);
-}
+// valor sempre exato, com milhar e centavos (R$ 26.218,23). Nunca abreviar.
+// Soma em centavos para não acumular erro de ponto flutuante.
+const money = (v) => BRL.format(Math.round((v || 0) * 100) / 100);
+const cents = (v) => Math.round((+v || 0) * 100);
 const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '—');
 
 // ============================================================ regras
@@ -222,6 +226,7 @@ function buildRow(raw, ctx) {
   r.desfecho = desfecho(r);
   r.ref = r.start || r.decisao || r.moved || r.created;   // data usada no filtro de período
   r.diasNoGC = r.sit === 'aguardando_gc' && r.moved ? days(today, r.moved) : null;
+  r.diasEtapa = r.moved ? Math.max(0, days(today, r.moved)) : null;   // tempo parado na etapa atual (MOVED_TIME)
   return r;
 }
 
@@ -326,9 +331,9 @@ const hml = (rows) => rows.filter((r) => r.isHml);
 let TIPS = [];
 const tip = (html) => { TIPS.push(html); return `data-tip="${TIPS.length - 1}"`; };
 
-function kpi({ label, icon, color, value, note = '', href, sit, tipHtml, extra = '', cls = '' }) {
+function kpi({ label, icon, color, value, sub = '', note = '', href, sit, tipHtml, extra = '', cls = '', valueCls = '' }) {
   const mark = icon ? `<span style="color:${color || 'var(--text-2)'};display:inline-flex">${ic(icon)}</span>` : '';
-  const inner = `<div class="k-label">${mark}${esc(label)}</div><div class="k-value">${value}</div>${note ? `<div class="k-note">${note}</div>` : ''}${extra}`;
+  const inner = `<div class="k-label">${mark}${esc(label)}</div><div class="k-value ${valueCls}">${value}</div>${sub}${note ? `<div class="k-note">${note}</div>` : ''}${extra}`;
   const t = tipHtml ? tip(tipHtml) : '';
   return href
     ? `<a class="card kpi ${cls}" href="${href}" ${sit ? `data-sitlink="${sit}"` : ''} ${t}>${inner}<span class="go">${ic('arrowRight')}</span></a>`
@@ -419,7 +424,7 @@ function funnel(all) {
   steps.forEach(([label, rs], i) => {
     const prevN = i > 0 ? steps[i - 1][1].length : 0;
     const conv = i === 0 ? '<small>início do processo</small>' : prevN ? `<small>${pct(rs.length, prevN)} da etapa anterior</small>` : '';
-    html += `<div class="f-row" ${tip(`<b>${label}</b><div>${plural(rs.length, 'negócio', 'negócios')} · ${money(sum(rs, (r) => r.valor), false)}</div>`)}>
+    html += `<div class="f-row" ${tip(`<b>${label}</b><div>${plural(rs.length, 'negócio', 'negócios')} · ${money(sumMoney(rs))}</div>`)}>
       <span class="f-name">${label}${conv}</span>
       <span class="f-track"><span class="f-bar" style="width:${(rs.length / max) * 100}%;opacity:${1 - i * 0.12}"></span></span>
       <span class="f-v">${rs.length}</span></div>`;
@@ -438,10 +443,10 @@ function attentionList(rows, n = 6) {
     const d = r.sit === 'vencida'
       ? `<span class="late">${r.atraso != null ? plural(r.atraso, 'dia', 'dias') : 'Sem retorno'}</span><small>${r.atraso != null ? 'de atraso' : 'resultado automático'}</small>`
       : `<span class="warn">${r.diasRestantes === 0 ? 'Vence hoje' : plural(r.diasRestantes, 'dia', 'dias')}</span><small>${r.diasRestantes === 0 ? fmtD(r.limit) : 'para o limite'}</small>`;
-    return `<button class="aitem" data-action="open" data-val="${r.id}">
+    return `<div class="aitem" data-action="open" data-val="${r.id}" tabindex="0" title="Clique para ver na tabela">
       <span class="pill-ico" style="color:${s.color};background:color-mix(in srgb, ${s.color} 14%, transparent)">${ic(s.icon)}</span>
-      <span style="min-width:0"><div class="t">${esc(r.title)}</div><div class="s">${esc(r.product)} · ${esc(r.resp)}</div></span>
-      <span class="d">${d}</span></button>`;
+      <span style="min-width:0"><a class="t t-link" href="${dealUrl(r.id)}" target="_blank" rel="noopener" data-action="bitrix" data-val="${r.id}" title="Abrir no Bitrix24">${esc(r.title)}${ic('external')}</a><div class="s">${esc(r.product)} · ${esc(r.resp)} · ${money(r.valor)}</div></span>
+      <span class="d">${d}</span></div>`;
   }).join('')}</div>`;
 }
 
@@ -466,16 +471,20 @@ const COLS = {
   prox:     { label: 'Próxima ação', val: (r) => r.proxAcao, html: (r) => (r.proxAcao ? `<span class="ell" title="${esc(r.proxAcao)}">${esc(r.proxAcao)}</span>` : '<span class="muted">—</span>') },
   recolh:   { label: 'Devolução', val: (r) => r.recolh, html: (r) => esc(r.recolh) || '<span class="muted">—</span>' },
   stage:    { label: 'Fase', val: (r) => r.stage, html: (r) => `<span class="ell" title="${esc(r.stage)}">${esc(r.stage)}</span>` },
-  valor:    { label: 'Valor', r: true, val: (r) => r.valor, html: (r) => money(r.valor, false) },
+  valor:    { label: 'Valor', r: true, val: (r) => r.valor, html: (r) => money(r.valor) },
+  etapa:    { label: 'Parado na etapa', r: true, val: (r) => r.diasEtapa,
+              html: (r) => (r.diasEtapa != null ? `<span title="${esc(r.stage)} desde ${fmtD(r.moved)}">${plural(r.diasEtapa, 'dia', 'dias')}</span>` : '<span class="muted">—</span>') },
   gcDias:   { label: 'Dias no GC', r: true, val: (r) => r.diasNoGC, html: (r) => r.diasNoGC ?? '<span class="muted">—</span>' },
 };
 const PAGE_COLS = {
-  geral:      ['deal', 'sit', 'product', 'resp', 'start', 'limit', 'dias', 'result', 'valor', 'id'],
-  andamento:  ['deal', 'sit', 'prio', 'product', 'resp', 'start', 'limit', 'dias', 'prorrog', 'valor', 'id'],
-  vencidas:   ['deal', 'atraso', 'product', 'resp', 'limit', 'enc', 'result', 'prox', 'recolh', 'valor', 'id'],
-  concluidas: ['deal', 'result', 'product', 'resp', 'start', 'prox', 'recolh', 'stage', 'valor', 'id'],
+  geral:      ['deal', 'sit', 'product', 'resp', 'start', 'limit', 'dias', 'etapa', 'result', 'valor', 'id'],
+  andamento:  ['deal', 'sit', 'prio', 'product', 'resp', 'start', 'limit', 'dias', 'etapa', 'prorrog', 'valor', 'id'],
+  vencidas:   ['deal', 'atraso', 'product', 'resp', 'limit', 'enc', 'etapa', 'result', 'prox', 'recolh', 'valor', 'id'],
+  concluidas: ['deal', 'result', 'product', 'resp', 'start', 'prox', 'recolh', 'stage', 'etapa', 'valor', 'id'],
 };
 const DEFAULT_SORT = { geral: ['sit', 1], andamento: ['dias', 1], vencidas: ['atraso', -1], concluidas: ['start', -1] };
+const PAGE_SIZES = [5, 10, 20, 50, 100];
+const GROUPABLE = ['geral', 'andamento'];   // páginas com mais de uma situação na tabela
 
 function sortRows(rows, page) {
   const [key, dir] = state.sort[page] || DEFAULT_SORT[page];
@@ -490,6 +499,40 @@ function sortRows(rows, page) {
   });
 }
 
+function tableOrder(rows, page) {
+  const sorted = sortRows(rows, page);
+  if (!(state.group[page] && GROUPABLE.includes(page))) return sorted;
+  return SIT_PRIORIDADE.flatMap((k) => sorted.filter((r) => r.sit === k));   // estável: mantém a ordenação escolhida dentro do grupo
+}
+const resetPg = () => { state.pg = {}; };
+
+function pageNums(cur, total) {
+  if (total <= 7) return [...Array(total).keys()];
+  const set = new Set([0, total - 1, cur - 1, cur, cur + 1].filter((i) => i >= 0 && i < total));
+  const list = [...set].sort((a, b) => a - b);
+  const out = [];
+  list.forEach((i, j) => { if (j && i - list[j - 1] > 1) out.push(null); out.push(i); });
+  return out;
+}
+
+function pager(total, cur, pages) {
+  const size = state.pageSize;
+  const from = total ? cur * size + 1 : 0, to = Math.min(total, (cur + 1) * size);
+  const nav = pages > 1 ? `<div class="pager-nav" role="navigation" aria-label="Páginas da tabela">
+      <button class="pg-btn" data-action="pg" data-val="${cur - 1}" ${cur === 0 ? 'disabled' : ''} aria-label="Página anterior">${ic('chevLeft')}</button>
+      ${pageNums(cur, pages).map((i) => (i == null ? '<span class="pg-gap">…</span>'
+        : `<button class="pg-btn${i === cur ? ' on' : ''}" data-action="pg" data-val="${i}" ${i === cur ? 'aria-current="page"' : ''}>${i + 1}</button>`)).join('')}
+      <button class="pg-btn" data-action="pg" data-val="${cur + 1}" ${cur >= pages - 1 ? 'disabled' : ''} aria-label="Próxima página">${ic('chevRight')}</button>
+    </div>` : '<div></div>';
+  return `<div class="pager">
+    <span class="pager-info">Mostrando <b>${from}–${to}</b> de <b>${total}</b></span>
+    ${nav}
+    <label class="pager-size">Por página
+      <select class="control" data-pagesize aria-label="Linhas por página">${PAGE_SIZES.map((n) => `<option value="${n}" ${n === size ? 'selected' : ''}>${n}</option>`).join('')}</select>
+    </label>
+  </div>`;
+}
+
 function detailHtml(r) {
   const dl = (pairs) => `<dl>${pairs.filter(([, v]) => v !== undefined).map(([k, v]) => `<dt>${k}</dt><dd>${v === '' || v == null ? '<span class="muted">—</span>' : v}</dd>`).join('')}</dl>`;
   return `<div class="det">
@@ -502,11 +545,12 @@ function detailHtml(r) {
       ['Decidido por', esc(r.aprovador)], ['Motivo da reprovação', esc(r.motivoRep)]])}</div>
     <div><h3>Prazos</h3>${dl([
       ['Início', fmtD(r.start)], ['Data limite', fmtD(r.limit)], ['Encerramento', fmtD(r.enc)],
+      ['Na etapa atual', r.diasEtapa != null ? `${plural(r.diasEtapa, 'dia', 'dias')} (desde ${fmtD(r.moved)})` : ''],
       ['Dias para o limite', r.diasRestantes ?? ''], ['Prorrogação', esc(r.prorrogLabel)],
       ['Justificativa', esc(r.prorrogJust)]])}</div>
     <div><h3>Resultado</h3>${dl([
       ['Situação', SIT[r.sit].label], ['Resultado', esc(r.resultLabel)], ['Próxima ação', esc(r.proxAcao)],
-      ['Devolução', esc(r.recolh)], ['Fase', esc(r.stage)], ['Valor', money(r.valor, false)]])}</div>
+      ['Devolução', esc(r.recolh)], ['Fase', esc(r.stage)], ['Valor', money(r.valor)]])}</div>
     <div class="full">
       <button class="btn primary" data-action="bitrix" data-val="${r.id}">${ic('external')} Abrir negócio no Bitrix24</button>
     </div>
@@ -516,39 +560,82 @@ function detailHtml(r) {
 function table(rows, page, title, hint = 'Clique na linha para ver os detalhes da homologação.') {
   const cols = PAGE_COLS[page];
   const [sk, sd] = state.sort[page] || DEFAULT_SORT[page];
+  const canGroup = GROUPABLE.includes(page);
+  const grouped = canGroup && !!state.group[page];
   const head = `<th class="nosort" style="width:34px"></th>` + cols.map((k) =>
     `<th class="${COLS[k].r ? 'r' : ''}" data-action="sort" data-val="${k}" aria-sort="${sk === k ? (sd > 0 ? 'ascending' : 'descending') : 'none'}">${COLS[k].label}${sk === k ? `<span class="arrow">${sd > 0 ? '↑' : '↓'}</span>` : ''}</th>`).join('');
-  const limit = state.limit[page] || 25;
-  const sorted = sortRows(rows, page);
-  const body = rows.length ? sorted.slice(0, limit).map((r) => {
+
+  const ordered = tableOrder(rows, page);
+  const size = state.pageSize;
+  const pages = Math.max(1, Math.ceil(ordered.length / size));
+  const cur = Math.min(Math.max(0, state.pg[page] || 0), pages - 1);
+  state.pg[page] = cur;
+  const slice = ordered.slice(cur * size, (cur + 1) * size);
+
+  // totais por situação para o cabeçalho de cada grupo
+  const groupInfo = {};
+  if (grouped) ordered.forEach((r) => { const g = groupInfo[r.sit] || (groupInfo[r.sit] = { n: 0, rows: [] }); g.n++; g.rows.push(r); });
+
+  let prevSit = null;
+  const body = rows.length ? slice.map((r, i) => {
+    let grp = '';
+    if (grouped && r.sit !== prevSit) {
+      const g = groupInfo[r.sit];
+      const cont = i === 0 && cur > 0 && ordered[cur * size - 1]?.sit === r.sit;
+      grp = `<tr class="grp"><td colspan="${cols.length + 1}">${badge(r.sit)}<span class="grp-n">${plural(g.n, 'homologação', 'homologações')} · ${money(sumMoney(g.rows))}${cont ? ' · continuação' : ''}</span></td></tr>`;
+    }
+    prevSit = r.sit;
     const open = state.open.has(r.id);
-    return `<tr class="row${open ? ' open' : ''}" data-action="toggle" data-val="${r.id}" tabindex="0" aria-expanded="${open}">
+    return `${grp}<tr class="row${open ? ' open' : ''}" data-action="toggle" data-val="${r.id}" tabindex="0" aria-expanded="${open}" title="Clique para ver os detalhes">
       <td><span class="chev">${ic('chevRight')}</span></td>
       ${cols.map((k) => `<td class="${COLS[k].r ? 'r' : ''}">${COLS[k].html ? COLS[k].html(r) : esc(COLS[k].val(r))}</td>`).join('')}</tr>
       ${open ? `<tr class="detail"><td colspan="${cols.length + 1}">${detailHtml(r)}</td></tr>` : ''}`;
   }).join('') : `<tr><td colspan="${cols.length + 1}" class="empty">Nenhuma homologação com esses filtros.</td></tr>`;
+
+  const right = canGroup
+    ? `<button class="btn sm toggle${grouped ? ' on' : ''}" data-action="group" aria-pressed="${grouped}" title="Separar a lista por situação (em dia, próximas, vencidas…)">${ic('layers')}${grouped ? 'Agrupado por status' : 'Ver por status'}</button>`
+    : `<p>${hint}</p>`;
   return `<section class="card table-card" id="tabela">
-    <div class="table-top"><h2>${title}<span class="c">${rows.length}</span></h2><p>${hint}</p></div>
+    <div class="table-top"><h2>${title}<span class="c">${rows.length}</span></h2>${right}</div>
     <div class="table-wrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>
-    ${rows.length > limit ? `<div class="more"><button class="btn" data-action="more">Mostrar mais ${Math.min(25, rows.length - limit)} de ${rows.length - limit} restantes</button></div>` : ''}</section>`;
+    ${rows.length ? pager(ordered.length, cur, pages) : ''}</section>`;
 }
 
 // ============================================================ páginas
-function heroAbertas(rows) {
+// linha principal: abertas e as 3 situações de prazo (cada número aparece uma vez só)
+function statusRow(rows) {
   const ab = rows.filter((r) => r.aberta);
+  const by = (k) => ab.filter((r) => r.sit === k);
+  const semPrazo = by('sem_prazo');
   const keys = ['em_dia', 'proxima', 'vencida', 'sem_prazo'];
-  const target = { em_dia: '#andamento', proxima: '#andamento', sem_prazo: '#andamento', vencida: '#vencidas' };
-  const counts = keys.map((k) => [k, ab.filter((r) => r.sit === k).length]);
-  const valor = sum(ab, (r) => r.valor);
-  return `<div class="card kpi hero">
+  const share = (n) => (ab.length ? `${pct(n, ab.length)} das abertas` : 'nenhuma aberta');
+  const stack = `<div class="stack" role="img" aria-label="Abertas por situação: ${keys.map((k) => `${SIT[k].label} ${by(k).length}`).join(', ')}">${
+    keys.map((k) => [k, by(k)]).filter(([, rs]) => rs.length).map(([k, rs]) =>
+      `<span style="flex:${rs.length};background:${SIT[k].color}" ${tip(`<b>${SIT[k].label}</b><div>${rs.length} de ${ab.length} (${pct(rs.length, ab.length)})</div><div>${money(sumMoney(rs))}</div>`)}></span>`).join('')
+    || '<span style="flex:1;background:var(--card-2)"></span>'}</div>`;
+
+  const abertas = `<div class="card kpi main">
     <div class="k-label"><span style="color:var(--text-2);display:inline-flex">${ic('hourglass')}</span>Homologações abertas</div>
     <div class="k-value">${ab.length}</div>
-    <div class="hero-meta"><b>${money(valor)}</b> em negociação · ${plural(ab.filter((r) => r.prorrog === 'aprovada').length, 'prorrogada', 'prorrogadas')}</div>
-    <div class="hero-fill"></div>
-    <div class="stack" role="img" aria-label="Distribuição por situação">${counts.filter(([, v]) => v).map(([k, v]) =>
-      `<span style="flex:${v};background:${SIT[k].color}" ${tip(`<b>${SIT[k].label}</b><div>${v} de ${ab.length} (${pct(v, ab.length)})</div>`)}></span>`).join('') || '<span style="flex:1;background:var(--card-2)"></span>'}</div>
-    <div class="legend-grid">${counts.map(([k, v]) =>
-      `<a class="lg" href="${target[k]}" data-sitlink="${k}"><span class="sw" style="background:${SIT[k].color}"></span>${SIT[k].label}<span class="n">${v}</span></a>`).join('')}</div>
+    <div class="k-money">${money(sumMoney(ab))}<span> em negociação</span></div>
+    ${stack}
+    <div class="k-note">${semPrazo.length ? `<a href="#andamento" data-sitlink="sem_prazo"><b>${semPrazo.length}</b> aguardando prazo</a> (sem Data Limite)` : 'Todas com Data Limite calculada'}</div>
+  </div>`;
+
+  const tile = (k, label, href, rule, moneySuffix = '') => {
+    const rs = by(k);
+    return kpi({
+      label, icon: SIT[k].icon, color: SIT[k].color, value: rs.length, cls: 'main', href, sit: k === 'vencida' ? null : k,
+      sub: `<div class="k-money">${money(sumMoney(rs))}${moneySuffix ? `<span> ${moneySuffix}</span>` : ''}</div>`,
+      note: `<b>${share(rs.length)}</b> · ${rule}`,
+    });
+  };
+  return `<div class="kpi-section">Situação das homologações abertas</div>
+  <div class="kpi-grid">
+    ${abertas}
+    ${tile('em_dia', 'Em dia', '#andamento', `faltam mais de ${CFG.PROXIMO_DIAS} dias`)}
+    ${tile('proxima', 'Próximas do vencimento', '#andamento', `vencem em até ${CFG.PROXIMO_DIAS} dias`)}
+    ${tile('vencida', 'Vencidas', '#vencidas', 'passaram da Data Limite', 'em risco')}
   </div>`;
 }
 
@@ -560,11 +647,11 @@ function valueCard(rows) {
     perdidas: rows.filter((r) => r.desfecho === 'perdido'),
     todas: rows,
   }[state.valueMode];
-  const v = sum(pick, (r) => r.valor);
+  const v = sumMoney(pick);
   return kpi({
-    label: 'Valor das homologações', icon: 'coins', value: money(v),
+    label: 'Valor das homologações', icon: 'coins', value: money(v), valueCls: 'money',
     note: `${plural(pick.length, 'negócio', 'negócios')}${pick.length ? ` · média ${money(v / pick.length)}` : ''}`,
-    tipHtml: `<b>${money(v, false)}</b><div>Soma do campo Valor dos negócios</div>`,
+    tipHtml: `<b>${money(v)}</b><div>Soma do campo Valor dos negócios</div>`,
     extra: `<div class="seg" role="tablist">${Object.entries(modes).map(([k, l]) =>
       `<button role="tab" aria-selected="${state.valueMode === k}" class="${state.valueMode === k ? 'on' : ''}" data-action="valueMode" data-val="${k}">${l}</button>`).join('')}</div>`,
   });
@@ -573,12 +660,12 @@ function valueCard(rows) {
 function convCard(rows) {
   const conv = rows.filter((r) => r.desfecho === 'convertido');
   const perd = rows.filter((r) => r.desfecho === 'perdido');
-  const vc = sum(conv, (r) => r.valor), vp = sum(perd, (r) => r.valor);
+  const vc = sumMoney(conv), vp = sumMoney(perd);
   const tot = vc + vp;
   return kpi({
     label: 'Ganho x perdido', icon: 'trend', value: tot ? pct(vc, tot) : '—',
     note: 'do valor já decidido foi convertido',
-    tipHtml: `<b>Ganho (convertido):</b> ${money(vc, false)} (${conv.length})<br><b>Perdido:</b> ${money(vp, false)} (${perd.length})`,
+    tipHtml: `<b>Ganho (convertido):</b> ${money(vc)} (${conv.length})<br><b>Perdido:</b> ${money(vp)} (${perd.length})`,
     extra: `<div class="ratio">${tot ? `<span style="flex:${vc || 0.0001};background:var(--s-ok)"></span><span style="flex:${vp || 0.0001};background:var(--s-late)"></span>` : ''}</div>
       <div class="ratio-legend"><span><i style="background:var(--s-ok)"></i>Ganho <b>${money(vc)}</b></span><span><i style="background:var(--s-late)"></i>Perdido <b>${money(vp)}</b></span></div>`,
   });
@@ -593,8 +680,9 @@ function pageGeral() {
   const abertas = rows.filter((r) => r.aberta);
   const pror = abertas.filter((r) => r.prorrog === 'aprovada');
   const prorPend = abertas.filter((r) => r.prorrog === 'em_aprovacao');
-  const prox = rows.filter((r) => r.sit === 'proxima');
-  const venc = rows.filter((r) => r.sit === 'vencida');
+  const noPeriodAll = filterRows(state.rows, { skipPeriod: true, skipSit: true });
+  const gc = noPeriodAll.filter((r) => r.sit === 'aguardando_gc');
+  const semInicio = noPeriodAll.filter((r) => r.sit === 'aguardando_inicio');
   const comRes = rows.filter((r) => r.result);
   const aprov = comRes.filter((r) => r.result === 'aprovada');
   const media = abertas.filter((r) => r.diasAndamento != null);
@@ -602,18 +690,19 @@ function pageGeral() {
   const rowsNoProd = hml(filterRows(state.rows, { skipProd: true }));
 
   return `
-  <div class="kpi-grid">
-    ${heroAbertas(rows)}
+  ${statusRow(rows)}
+  <div class="kpi-section">Acompanhamento</div>
+  <div class="kpi-grid compact">
     ${kpi({ label: 'Iniciando hoje', icon: 'calendarPlus', color: 'var(--s-done)', value: hoje.length, note: `Data de Início = hoje · <b>${semana.length}</b> nesta semana`, href: '#andamento' })}
     ${kpi({ label: 'Em prorrogação', icon: 'rotate', color: 'var(--s-wait)', value: pror.length, note: prorPend.length ? `<b>${prorPend.length}</b> pedido${prorPend.length > 1 ? 's' : ''} aguardando aprovação` : 'prazo estendido para 45 dias', href: '#andamento' })}
-    ${kpi({ label: 'Próximas do vencimento', icon: 'clock', color: 'var(--s-warn)', value: prox.length, note: `até ${CFG.PROXIMO_DIAS} dias · ${money(sum(prox, (r) => r.valor))}`, href: '#andamento', sit: 'proxima' })}
-    ${kpi({ label: 'Vencidas', icon: 'alert', color: 'var(--s-late)', value: venc.length, note: `<b>${money(sum(venc, (r) => r.valor))}</b> em risco`, href: '#vencidas' })}
+    ${kpi({ label: 'Aguardando aprovação do GC', icon: 'userCheck', color: 'var(--s-wait)', value: gc.length, note: `${gc.length ? `há <b>${Math.max(...gc.map((r) => r.diasNoGC ?? 0))}</b> dias a mais antiga · ` : ''}${semInicio.length} aprovada${semInicio.length === 1 ? '' : 's'} sem início`, href: '#andamento' })}
+    ${kpi({ label: 'Tempo médio em aberto', icon: 'timer', value: tm != null ? `${tm} dias` : '—', note: `prazo padrão de 30 dias · ${plural(media.length, 'aberta', 'abertas')}` })}
   </div>
-  <div class="kpi-grid">
+  <div class="kpi-section">Resultado comercial</div>
+  <div class="kpi-grid cols-3">
     ${valueCard(rows)}
     ${convCard(rows)}
     ${kpi({ label: 'Aprovação pelo cliente', icon: 'percent', color: 'var(--s-ok)', value: pct(aprov.length, comRes.length), note: `${aprov.length} aprovadas de ${comRes.length} com resultado`, href: '#concluidas' })}
-    ${kpi({ label: 'Tempo médio em aberto', icon: 'timer', value: tm != null ? `${tm} dias` : '—', note: `prazo padrão de 30 dias · ${plural(media.length, 'homologação aberta', 'homologações abertas')}` })}
   </div>
   <div class="charts">
     ${chartCard('Funil do processo', 'Da solicitação ao GC até a aprovação do cliente', funnel(all))}
@@ -648,7 +737,7 @@ function pageAndamento() {
   ];
   const faixaItems = faixas.map(([l, fn, c]) => {
     const rs = withLimit.filter((r) => fn(r.diasRestantes));
-    return { key: null, label: l, total: rs.length, segs: [{ v: rs.length, color: c, label: l }], tipExtra: `<div>${money(sum(rs, (r) => r.valor), false)}</div>` };
+    return { key: null, label: l, total: rs.length, segs: [{ v: rs.length, color: c, label: l }], tipExtra: `<div>${money(sumMoney(rs))}</div>` };
   });
   const semPrazo = rows.filter((r) => r.sit === 'sem_prazo').length;
 
@@ -661,7 +750,7 @@ function pageAndamento() {
 
   return `
   <div class="kpi-grid cols-3">
-    ${kpi({ label: 'Em andamento', icon: 'hourglass', color: 'var(--s-done)', value: rows.length, note: `<b>${money(sum(rows, (r) => r.valor))}</b> em negociação · ${semPrazo} aguardando prazo` })}
+    ${kpi({ label: 'Em andamento', icon: 'hourglass', color: 'var(--s-done)', value: rows.length, note: `<b>${money(sumMoney(rows))}</b> em negociação · ${semPrazo} aguardando prazo` })}
     ${kpi({ label: 'Próximas do vencimento', icon: 'clock', color: 'var(--s-warn)', value: prox.length, note: `vencem em até ${CFG.PROXIMO_DIAS} dias` })}
     ${kpi({ label: 'Em prorrogação', icon: 'rotate', color: 'var(--s-wait)', value: pror.length, note: prorPend.length ? `<b>${prorPend.length}</b> pedido${prorPend.length > 1 ? 's' : ''} aguardando aprovação` : 'Status da prorrogação = Aprovada' })}
     ${kpi({ label: 'Iniciando hoje', icon: 'calendarPlus', color: 'var(--s-done)', value: hoje.length, note: `Data de Início = ${fmtD(today)}` })}
@@ -684,12 +773,12 @@ function pageVencidas() {
   const faixas = [['1 a 7 dias', (d) => d <= 7], ['8 a 15 dias', (d) => d > 7 && d <= 15], ['16 a 30 dias', (d) => d > 15 && d <= 30], ['Mais de 30 dias', (d) => d > 30]];
   const items = faixas.map(([l, fn]) => {
     const rs = comAtraso.filter((r) => fn(r.atraso));
-    return { key: null, label: l, total: rs.length, segs: [{ v: rs.length, color: 'var(--s-late)', label: l }], tipExtra: `<div>${money(sum(rs, (r) => r.valor), false)}</div>` };
+    return { key: null, label: l, total: rs.length, segs: [{ v: rs.length, color: 'var(--s-late)', label: l }], tipExtra: `<div>${money(sumMoney(rs))}</div>` };
   });
   return `
   <div class="kpi-grid">
     ${kpi({ label: 'Vencidas', icon: 'alert', color: 'var(--s-late)', value: rows.length, note: 'passaram da Data Limite' })}
-    ${kpi({ label: 'Valor em risco', icon: 'coins', color: 'var(--s-late)', value: money(sum(rows, (r) => r.valor)), note: 'soma do Valor das vencidas' })}
+    ${kpi({ label: 'Valor em risco', icon: 'coins', color: 'var(--s-late)', value: money(sumMoney(rows)), valueCls: 'money', note: 'soma do Valor das vencidas' })}
     ${kpi({ label: 'Atraso médio', icon: 'timer', value: atrasoMedio != null ? `${atrasoMedio} dias` : '—', note: 'desde a Data Limite' })}
     ${kpi({ label: 'Passaram do encerramento', icon: 'calendarX', color: 'var(--s-late)', value: passouEnc.length, note: `${semRet.length} com resultado automático "Sem retorno"` })}
   </div>
@@ -705,7 +794,7 @@ function pageConcluidas() {
   const rows = hml(all).filter((r) => r.sit === 'concluida');
   const aprov = rows.filter((r) => r.result === 'aprovada');
   const nao = rows.filter((r) => r.result === 'nao_aprovada');
-  const vc = sum(aprov, (r) => r.valor), vn = sum(nao, (r) => r.valor);
+  const vc = sumMoney(aprov), vn = sumMoney(nao);
   const reprovGC = all.filter((r) => r.sit === 'reprovada_gc');
   const motivos = groupBy(reprovGC, (r) => (r.motivoRep || 'Sem motivo informado').toLowerCase(), (r) => r.motivoRep || 'Sem motivo informado');
   const prox = groupBy(rows.filter((r) => r.proxAcao), (r) => r.proxAcao, (r) => r.proxAcao)
@@ -716,8 +805,8 @@ function pageConcluidas() {
   <div class="kpi-grid">
     ${kpi({ label: 'Concluídas', icon: 'flag', color: 'var(--s-done)', value: rows.length, note: 'com resultado Aprovada ou Não aprovada' })}
     ${kpi({ label: 'Aprovação pelo cliente', icon: 'percent', color: 'var(--s-ok)', value: pct(aprov.length, rows.length), note: `<b>${aprov.length}</b> aprovadas · <b>${nao.length}</b> não aprovadas` })}
-    ${kpi({ label: 'Valor aprovado', icon: 'coins', color: 'var(--s-ok)', value: money(vc), note: 'segue para proposta comercial' })}
-    ${kpi({ label: 'Valor não aprovado', icon: 'coins', color: 'var(--s-late)', value: money(vn), note: `${plural(nao.length, 'homologação não aprovada', 'homologações não aprovadas')} pelo cliente` })}
+    ${kpi({ label: 'Valor aprovado', icon: 'coins', color: 'var(--s-ok)', value: money(vc), valueCls: 'money', note: 'segue para proposta comercial' })}
+    ${kpi({ label: 'Valor não aprovado', icon: 'coins', color: 'var(--s-late)', value: money(vn), valueCls: 'money', note: `${plural(nao.length, 'homologação não aprovada', 'homologações não aprovadas')} pelo cliente` })}
   </div>
   <div class="charts">
     ${chartCard('Resultados por produto', 'Clique num produto para filtrar', chartProdutos(rowsNoProd))}
@@ -835,6 +924,7 @@ function render({ keepFilters = false } = {}) {
 }
 
 // ============================================================ ações
+const dealUrl = (id) => `${CFG.PORTAL}/crm/deal/details/${id}/`;
 function openDeal(id) {
   const path = `/crm/deal/details/${id}/`;
   if (!state.demo && typeof BX24 !== 'undefined') BX24.openPath(path);
@@ -855,7 +945,7 @@ function exportCsv() {
     ['Data da decisão GC', (r) => fmtD(r.decisao)], ['Início', (r) => fmtD(r.start)], ['Data limite', (r) => fmtD(r.limit)],
     ['Encerramento', (r) => fmtD(r.enc)], ['Dias p/ limite', (r) => r.diasRestantes], ['Situação', (r) => SIT[r.sit].label],
     ['Prorrogação', (r) => r.prorrogLabel], ['Resultado', (r) => r.resultLabel], ['Próxima ação', (r) => r.proxAcao],
-    ['Devolução', (r) => r.recolh], ['Fase', (r) => r.stage], ['Valor', (r) => String(r.valor).replace('.', ',')],
+    ['Devolução', (r) => r.recolh], ['Fase', (r) => r.stage], ['Valor', (r) => (+r.valor || 0).toFixed(2).replace('.', ',')],
   ];
   const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const csv = [cols.map(([h]) => cell(h)).join(';'), ...rows.map((r) => cols.map(([, fn]) => cell(fn(r) === '—' ? '' : fn(r))).join(';'))].join('\r\n');
@@ -887,20 +977,29 @@ function goPage() {
 
 function bind() {
   document.addEventListener('change', (e) => {
+    if (e.target.hasAttribute('data-pagesize')) {
+      state.pageSize = +e.target.value || 10;
+      try { localStorage.setItem('dashHml.pageSize', state.pageSize); } catch (err) { /* sem storage */ }
+      resetPg(); render({ keepFilters: true });
+      document.getElementById('tabela')?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
     const k = e.target.dataset.filter;
     if (!k) return;
     state.f[k] = e.target.value;
+    resetPg();
     if (k === 'period' && e.target.value === 'custom' && !state.f.de) { state.f.de = isoD(new Date(today.getFullYear(), today.getMonth(), 1)); state.f.ate = isoD(today); }
     render();
   });
   document.addEventListener('input', (e) => {
-    if (e.target.dataset.filter === 'busca') { state.f.busca = e.target.value; render({ keepFilters: true }); }
+    if (e.target.dataset.filter === 'busca') { state.f.busca = e.target.value; resetPg(); render({ keepFilters: true }); }
     if (e.target.id === 'prodSearch') { state.combo.q = e.target.value; $('comboList').innerHTML = comboList(); }
   });
   document.addEventListener('click', (e) => {
     const sitLink = e.target.closest('[data-sitlink]');
     if (sitLink) {
       state.f.sit = sitLink.dataset.sitlink === 'vencida' ? '' : sitLink.dataset.sitlink;
+      resetPg();
       if (sitLink.getAttribute('href') === `#${state.page}`) { e.preventDefault(); render(); return; }
     }
     const el = e.target.closest('[data-action]');
@@ -909,34 +1008,36 @@ function bind() {
     const v = el.dataset.val;
     switch (el.dataset.action) {
       case 'combo': state.combo.open = !state.combo.open; state.combo.q = ''; renderFilters(); if (state.combo.open) $('prodSearch')?.focus(); break;
-      case 'pickProd': state.f.prod = v; state.combo.open = false; render(); break;
-      case 'prod': state.f.prod = state.f.prod === v ? '' : v; render(); break;
-      case 'resp': state.f.resp = state.f.resp === v ? '' : v; render(); break;
-      case 'more': state.limit[state.page] = (state.limit[state.page] || 25) + 25; render({ keepFilters: true }); break;
+      case 'pickProd': state.f.prod = v; state.combo.open = false; resetPg(); render(); break;
+      case 'prod': state.f.prod = state.f.prod === v ? '' : v; resetPg(); render(); break;
+      case 'resp': state.f.resp = state.f.resp === v ? '' : v; resetPg(); render(); break;
+      case 'pg': state.pg[state.page] = +v; render({ keepFilters: true }); document.getElementById('tabela')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); break;
+      case 'group': state.group[state.page] = !state.group[state.page]; resetPg(); render({ keepFilters: true }); break;
       case 'valueMode': state.valueMode = v; render({ keepFilters: true }); break;
       case 'sort': {
         const cur = state.sort[state.page] || DEFAULT_SORT[state.page];
         state.sort[state.page] = [v, cur[0] === v ? -cur[1] : 1];
+        resetPg();
         render({ keepFilters: true }); break;
       }
       case 'toggle': if (e.target.closest('a,button')) break; state.open.has(v) ? state.open.delete(v) : state.open.add(v); render({ keepFilters: true }); break;
       case 'open': {
         state.open.add(v);
-        const pos = sortRows(hml(filterRows(state.rows)), 'geral').findIndex((r) => r.id === v);
-        if (pos >= (state.limit.geral || 25)) state.limit.geral = pos + 1;
+        const pos = tableOrder(hml(filterRows(state.rows)), 'geral').findIndex((r) => r.id === v);
+        if (pos >= 0) state.pg.geral = Math.floor(pos / state.pageSize);
         render({ keepFilters: true });
         document.querySelector(`tr.row[data-val="${v}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); break;
       }
-      case 'bitrix': e.stopPropagation(); openDeal(v); break;
+      case 'bitrix': e.preventDefault(); e.stopPropagation(); openDeal(v); break;
       case 'clear':
         state.f = { period: 'all', de: '', ate: '', emp: '', resp: '', prod: '', tipo: '', sit: '', busca: '' };
-        render(); break;
+        resetPg(); render(); break;
       default: break;
     }
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && state.combo.open) { state.combo.open = false; renderFilters(); }
-    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('tr.row')) { e.preventDefault(); e.target.click(); }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('tr.row, div.aitem')) { e.preventDefault(); e.target.click(); }
   });
   document.addEventListener('mousemove', (e) => {
     const el = e.target.closest('[data-tip]');

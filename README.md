@@ -1,6 +1,6 @@
 # Dash de Homologações · Tecnoset (MVP)
 
-Painel interativo dentro do Bitrix24 para a tarefa 21705, "Criar relatório gerencial de acompanhamento das homologações".
+Painel interativo dentro do Bitrix24 para um relatório gerencial de acompanhamento das homologações.
 É HTML + JS puro com o BX24.js. Não tem backend, banco nem token guardado: o app lê o CRM com a permissão de quem abriu, então cada usuário só vê os negócios que já vê no CRM.
 
 ## Rodar local
@@ -50,6 +50,8 @@ O app é 100% estático. Dá pra zipar a pasta `public/` e subir como **aplicati
 | Encerrada sem resultado | negócio em etapa final (ganho/perdido) sem resultado |
 | Resultado positivo | aprovadas ÷ todas com resultado (inclui Sem Retorno/Vencida) |
 | Tempo médio em aberto | média de (hoje − início) das não concluídas |
+| Parado na etapa | hoje − `MOVED_TIME` (data em que o negócio entrou na etapa atual) |
+| Valores em R$ | sempre exatos, com milhar e centavos (R$ 26.218,23); somados em centavos, nunca abreviados |
 
 Os dias e a situação são calculados na hora, no navegador. O painel não depende do campo "Dias restantes", que o fluxo 2987 só atualiza às 7h.
 
