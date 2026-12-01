@@ -68,6 +68,7 @@ const ICONS = {
   layers: '<path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5M3 17l9 5 9-5"/>',
   chevLeft: '<path d="m15 18-6-6 6-6"/>',
   sliders: '<path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/>',
+  expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
   rotate: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
 };
 const ic = (name, extra = '') => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true" ${extra}>${ICONS[name] || ''}</svg>`;
@@ -129,7 +130,7 @@ const state = {
 
   open: new Set(),
   filtersOpen: false,
-  funnelDetail: false,   // funil: visão básica por padrão; o botão abre os detalhes
+  funnelModal: false,    // pop-up com o funil detalhado
   combo: { open: false, q: '' },
 };
 
@@ -487,7 +488,7 @@ function funnel(all, detail = false) {
   steps.forEach((s, i) => {
     const n = s.rs.length, v = sumMoney(s.rs), w = W(n);
 
-    if (i > 0) {
+    if (i > 0 && detail) {
       const prev = steps[i - 1], pw = W(prev.rs.length);
       const keep = new Set(s.rs);
       const lost = prev.rs.filter((r) => !keep.has(r));
@@ -834,9 +835,9 @@ function pageGeral() {
       tipHtml: tipCard({ head: 'Aprovação pelo cliente', bar: share(aprov.length, comRes.length), color: 'var(--s-ok)',
         rows: [['Aprovadas', aprov.length, 'var(--s-ok)'], ['Com resultado registrado', comRes.length]], rule: 'Aprovadas ÷ todas com resultado (inclui Sem retorno).' }) })}
   </div>
-  <div class="charts funnel-row">
-    ${chartCard('Funil do processo', 'Quantos negócios chegam a cada etapa, da solicitação ao GC até a aprovação do cliente. Passe o mouse em uma etapa, ou entre duas etapas, para ver o detalhe do que ficou pelo caminho.', funnel(all, state.funnelDetail),
-      `<button class="btn sm fn-toggle" data-action="funnelDetail" aria-expanded="${state.funnelDetail}">${state.funnelDetail ? 'Ver menos' : 'Ver mais detalhes'}${ic('chevDown')}</button>`)}
+  <div class="charts">
+    ${chartCard('Funil do processo', 'Quantos negócios chegam a cada etapa, da solicitação ao GC até a aprovação do cliente. Passe o mouse em uma etapa para ver o percentual e o valor. Em "Ver mais detalhes" aparece o que ficou pelo caminho entre as etapas.', funnel(all, false),
+      `<button class="btn sm fn-toggle" data-action="funnelDetail" aria-haspopup="dialog">Ver mais detalhes${ic('expand')}</button>`)}
     ${chartCard('Precisa de atenção', 'Vencidas e mais perto do limite', attentionList(rows))}
   </div>
   <div class="charts even">
@@ -1115,6 +1116,7 @@ function render({ keepFilters = false } = {}) {
   $('pageSub').textContent = state.page === 'ajuda' ? 'Regras usadas nos indicadores' : periodLabel();
   if (!state.rows.length && !state.loadedAt) { $('page').innerHTML = '<div class="loading">Carregando dados do CRM…</div>'; return; }
   $('page').innerHTML = RENDER[state.page]();
+  if (state.funnelModal) renderFunnelBody();
   if (state.loadedAt) $('updated').textContent = `Atualizado às ${state.loadedAt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
   fit();
 }
@@ -1159,6 +1161,7 @@ function setTheme(t) {
 }
 
 function goPage() {
+  closeFunnelModal();
   const p = (location.hash || '#geral').slice(1);
   const page = PAGES[p] ? p : 'geral';
   if (page !== state.page) {
@@ -1169,6 +1172,46 @@ function goPage() {
   }
   render();
   window.scrollTo(0, 0);
+}
+
+// ============================================================ pop-up do funil detalhado
+function renderFunnelBody() {
+  $('fnModalSub').textContent = periodLabel();
+  $('fnModalBody').innerHTML = funnel(filterRows(state.rows), true);
+}
+function openFunnelModal(trigger) {
+  const m = $('fnModal'), card = m.querySelector('.modal-card');
+  hideTip();
+  state.funnelModal = true;
+  renderFunnelBody();
+  // Dentro do Bitrix o iframe é esticado até o fim do conteúdo (BX24.fitWindow): não existe rolagem aqui dentro,
+  // então um pop-up centralizado ficaria no meio da página, longe de quem clicou. Nesse caso ele nasce junto do botão.
+  const docH = document.documentElement.scrollHeight;
+  const fitted = window.innerHeight >= docH - 4;
+  m.classList.toggle('fit', fitted);
+  m.hidden = false;
+  if (fitted) {
+    const H = card.offsetHeight;
+    const top = Math.max(16, Math.min(trigger.getBoundingClientRect().top + window.scrollY - 12, docH - H - 16));
+    card.style.top = `${top}px`;
+    m.style.height = `${Math.max(docH, top + H + 16)}px`;
+  } else {
+    card.style.top = ''; m.style.height = '';
+    document.body.style.overflow = 'hidden';
+  }
+  card.scrollTop = 0;
+  m.querySelector('.modal-close').focus({ preventScroll: true });
+  fit();
+}
+function closeFunnelModal() {
+  if (!state.funnelModal) return;
+  state.funnelModal = false;
+  const m = $('fnModal');
+  m.hidden = true; m.style.height = '';
+  document.body.style.overflow = '';
+  hideTip();
+  document.querySelector('[data-action="funnelDetail"]')?.focus({ preventScroll: true });
+  fit();
 }
 
 function closeStatusMenu() {
@@ -1212,7 +1255,8 @@ function bind() {
     const v = el.dataset.val;
     switch (el.dataset.action) {
       case 'combo': state.combo.open = !state.combo.open; state.combo.q = ''; renderFilters(); if (state.combo.open) $('prodSearch')?.focus(); break;
-      case 'funnelDetail': state.funnelDetail = !state.funnelDetail; render({ keepFilters: true }); break;
+      case 'funnelDetail': openFunnelModal(el); break;
+      case 'fnClose': closeFunnelModal(); break;
       case 'filtersToggle': state.filtersOpen = !state.filtersOpen; state.combo.open = false; renderFilters(); break;
       case 'unfilter': state.f[v] = ''; resetPg(); render(); break;
       case 'pickProd': state.f.prod = v; state.combo.open = false; resetPg(); render(); break;
@@ -1254,6 +1298,16 @@ function bind() {
     }
   });
   document.addEventListener('keydown', (e) => {
+    if (state.funnelModal) {
+      if (e.key === 'Escape') { e.preventDefault(); closeFunnelModal(); return; }
+      if (e.key === 'Tab') {   // mantém o foco dentro do pop-up
+        const f = [...$('fnModal').querySelectorAll('button, [tabindex="0"]')];
+        const i = f.indexOf(document.activeElement);
+        if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
+        else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
+        return;
+      }
+    }
     if (e.key === 'Escape' && state.combo.open) { state.combo.open = false; renderFilters(); }
     if (e.key === 'Escape' && $('stDrop')?.classList.contains('open')) { closeStatusMenu(); $('stDrop').querySelector('.st-btn').focus(); }
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('tr.row, div.aitem')) { e.preventDefault(); e.target.click(); }
@@ -1293,6 +1347,7 @@ function bind() {
   $('btnCsv').onclick = exportCsv;
   $('btnTheme').onclick = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
   $('btnReload').innerHTML = `${ic('refresh')}Atualizar`;
+  $('fnModalClose').innerHTML = ic('x');
   $('btnCsv').innerHTML = `${ic('download')}Exportar`;
 }
 

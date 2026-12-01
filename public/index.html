@@ -51,6 +51,20 @@
     </main>
   </div>
 
+  <div class="modal" id="fnModal" hidden>
+    <div class="modal-backdrop" data-action="fnClose"></div>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="fnModalTitle">
+      <div class="modal-head">
+        <div>
+          <h2 id="fnModalTitle">Funil do processo</h2>
+          <p id="fnModalSub"></p>
+        </div>
+        <button class="icon-btn modal-close" id="fnModalClose" data-action="fnClose" aria-label="Fechar"></button>
+      </div>
+      <div id="fnModalBody"></div>
+    </div>
+  </div>
+
   <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
 
   <script src="https://api.bitrix24.com/api/v1/"></script>
