@@ -1,88 +1,163 @@
-/* Dash de Homologações - Tecnoset (MVP)
- * Roda dentro do Bitrix24 como app local. Os dados vêm via BX24.js com o token
- * do usuário que abriu o app, então cada um só vê os negócios que pode ver no CRM.
+/* Dash de Homologações e envio de amostras — Tecnoset (v2)
+ * App local do Bitrix24. Lê o pipeline 121 (Testes) com o token de quem abriu o app,
+ * então cada usuário só vê os negócios que já vê no CRM.
  */
 
-// ---------------------------------------------------------------- configuração
+// ============================================================ configuração
 const CFG = {
-  F: {
-    start: 'UF_CRM_1782506061324',     // Data de Início da Homologação
-    limit: 'UF_CRM_1782506246229',     // Data Limite da Homologação
-    enc: 'UF_CRM_HML_LIMITE_ENC',      // Data limite para encerramento
-    product: 'UF_CRM_1782505925157',   // Produto / Equipamento (texto livre)
-    tipo: 'UF_CRM_1795785858',         // Tipo de homologação / envio de amostras
-    result: 'UF_CRM_1782506459806',    // Resultado da Homologação
-    prorrog: 'UF_CRM_HML_PRORROG_STATUS',
-    recolh: 'UF_CRM_HML_RECOLH_STATUS',
-  },
-  RESULT_IDS: { '31514': 'aprovada', '31516': 'nao_aprovada', '31517': 'sem_retorno' },
-  PROXIMO_DIAS: 15,          // até 15 dias para a Data Limite = próxima do vencimento
-  TOP_PRODUTOS: 8,
+  PIPELINE: 121,
+  PROXIMO_DIAS: 15,      // mesma regra do campo "Status do prazo da homologação"
+  TOP: 8,
   PORTAL: 'https://grupotecnoset.bitrix24.com.br',
+  F: {
+    empGrupo:  'UF_CRM_1584388140',     // Empresa do Grupo
+    product:   'UF_CRM_1782505925157',  // Produto / Equipamento (texto)
+    qty:       'UF_CRM_1782505975806',  // Quantidade
+    prio:      'UF_CRM_1782506036625',  // Prioridade da Solicitação
+    tipo:      'UF_CRM_1795785858',     // Tipo de homologação / envio de amostras
+    motivo:    'UF_CRM_1770814108963',  // Motivo da Homologação
+    just:      'UF_CRM_1770814237257',  // Justificativa Comercial
+    gc:        'UF_CRM_1782506233448',  // Status da Aprovação GC
+    decisao:   'UF_CRM_1773682099',     // Data da decisão (GC)
+    aprovador: 'UF_CRM_1773682111',     // Aprovado/Reprovado por
+    motivoRep: 'UF_CRM_1782701812149',  // Motivo da Reprovação
+    start:     'UF_CRM_1782506061324',  // Data de Início da Homologação
+    limit:     'UF_CRM_1782506246229',  // Data Limite da Homologação
+    enc:       'UF_CRM_HML_LIMITE_ENC', // Data limite para encerramento
+    prorrog:   'UF_CRM_HML_PRORROG_STATUS',
+    prorrogJust: 'UF_CRM_HML_PRORROG_JUST',
+    result:    'UF_CRM_1782506459806',  // Resultado da Homologação
+    proxAcao:  'UF_CRM_HML_PROX_ACAO',  // Próxima ação comercial
+    recolh:    'UF_CRM_HML_RECOLH_STATUS',
+  },
+  GC_IDS: { '31508': 'pendente', '31510': 'aprovado', '31512': 'reprovado' },
+  RESULT_IDS: { '31514': 'aprovada', '31516': 'nao_aprovada', '31517': 'sem_retorno' },
+  PRORROG_IDS: { '34239': 'em_aprovacao', '34241': 'aprovada', '34243': 'recusada' },
+  PRIO_IDS: { '31503': 'baixa', '31505': 'media', '31507': 'alta' },
 };
 
-// cores e ícones: status sempre com ícone + texto, nunca só cor
-const ICON = {
-  check: '<path d="M2.5 6.2l2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
-  clock: '<circle cx="6" cy="6" r="4.4" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6 3.6V6l1.6 1.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
-  alert: '<path d="M6 1.6l4.7 8.4H1.3z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M6 5v2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="6" cy="8.6" r=".7" fill="currentColor"/>',
-  dash: '<path d="M3 6h6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
-  flag: '<path d="M3 10.5V1.8m0 .4h5.6L7.4 4.3l1.2 2.1H3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
-  x: '<path d="M3.2 3.2l5.6 5.6m0-5.6L3.2 8.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+// ============================================================ ícones (Lucide, inline)
+const ICONS = {
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  hourglass: '<path d="M5 22h14M5 2h14M17 22v-4.17a2 2 0 0 0-.59-1.42L12 12l-4.41 4.41A2 2 0 0 0 7 17.83V22M7 2v4.17a2 2 0 0 0 .59 1.42L12 12l4.41-4.41A2 2 0 0 0 17 6.17V2"/>',
+  alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/>',
+  checkCircle: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+  help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+  moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  chevDown: '<path d="m6 9 6 6 6-6"/>',
+  chevRight: '<path d="m9 18 6-6-6-6"/>',
+  arrowRight: '<path d="M5 12h14M12 5l7 7-7 7"/>',
+  external: '<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  minus: '<path d="M5 12h14"/>',
+  flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1zM4 22v-7"/>',
+  play: '<circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4Z"/>',
+  calendarPlus: '<path d="M8 2v4M16 2v4M21 13V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8M3 10h18M16 19h6M19 16v6"/>',
+  timer: '<path d="M10 2h4M12 14l3-3"/><circle cx="12" cy="14" r="8"/>',
+  coins: '<circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18M7 6h1v4M16.71 13.88l.7.71-2.82 2.82"/>',
+  trend: '<path d="m22 7-8.5 8.5-5-5L2 17"/><path d="M16 7h6v6"/>',
+  userCheck: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m16 11 2 2 4-4"/>',
+  percent: '<path d="M19 5 5 19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>',
+  calendarX: '<path d="M8 2v4M16 2v4"/><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M3 10h18M10 14l4 4M14 14l-4 4"/>',
+  rotate: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
 };
-const icon = (name, color) => `<svg width="12" height="12" viewBox="0 0 12 12" style="color:${color}" aria-hidden="true">${ICON[name]}</svg>`;
+const ic = (name, extra = '') => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true" ${extra}>${ICONS[name] || ''}</svg>`;
 
+// ============================================================ vocabulário de status
+// status sempre com ícone + texto (nunca só cor)
 const SIT = {
-  em_dia:    { label: 'Em dia',                  color: '#0aac23', icon: 'check' },
-  proxima:   { label: 'Próxima do vencimento',   color: '#f2a600', icon: 'clock' },
-  vencida:   { label: 'Vencida',                 color: '#dc3c3d', icon: 'alert' },
-  sem_prazo: { label: 'Aguardando prazo',        color: '#84b9f3', icon: 'dash'  },
-  concluida: { label: 'Concluída',               color: '#257de0', icon: 'flag'  },
-  encerrada: { label: 'Encerrada sem resultado', color: '#a8a8a8', icon: 'x'     },
+  em_dia:            { label: 'Em dia',                     color: 'var(--s-ok)',     icon: 'check' },
+  proxima:           { label: 'Próximo do vencimento',      color: 'var(--s-warn)',   icon: 'clock' },
+  vencida:           { label: 'Vencida',                    color: 'var(--s-late)',   icon: 'alert' },
+  sem_prazo:         { label: 'Aguardando prazo',           color: 'var(--s-wait)',   icon: 'minus' },
+  concluida:         { label: 'Concluída',                  color: 'var(--s-done)',   icon: 'flag' },
+  encerrada:         { label: 'Encerrada sem resultado',    color: 'var(--s-gray)',   icon: 'x' },
+  aguardando_gc:     { label: 'Aguardando aprovação do GC', color: 'var(--s-wait)',   icon: 'userCheck' },
+  aguardando_inicio: { label: 'Aprovada, sem data de início', color: 'var(--s-wait)', icon: 'play' },
+  reprovada_gc:      { label: 'Reprovada pelo GC',          color: 'var(--s-gray)',   icon: 'x' },
+  descartada:        { label: 'Encerrada antes de iniciar', color: 'var(--s-gray)',   icon: 'x' },
 };
-const SIT_ORDER = ['em_dia', 'proxima', 'vencida', 'sem_prazo', 'concluida', 'encerrada'];
+const ABERTAS = ['em_dia', 'proxima', 'vencida', 'sem_prazo'];
 const EM_ANDAMENTO = ['em_dia', 'proxima', 'sem_prazo'];
-const SIT_PRIORIDADE = ['vencida', 'proxima', 'em_dia', 'sem_prazo', 'concluida', 'encerrada']; // ordem da tabela: o que pede ação primeiro
+const SIT_PRIORIDADE = ['vencida', 'proxima', 'em_dia', 'sem_prazo', 'concluida', 'encerrada'];
 
 const RES = {
-  aprovada:     { label: 'Aprovada',             color: '#0aac23' },
-  nao_aprovada: { label: 'Não aprovada',         color: '#dc3c3d' },
-  sem_retorno:  { label: 'Sem retorno/Vencida',  color: '#f18a59' },
-  aberto:       { label: 'Sem resultado ainda',  color: '#257de0' },
-  encerrada:    { label: 'Encerrada sem resultado', color: '#a8a8a8' },
+  aprovada:     { label: 'Aprovada',            color: 'var(--s-ok)' },
+  nao_aprovada: { label: 'Não aprovada',        color: 'var(--s-late)' },
+  sem_retorno:  { label: 'Sem retorno/Vencida', color: 'var(--s-orange)' },
+  aberto:       { label: 'Sem resultado ainda', color: 'var(--s-done)' },
+  encerrada:    { label: 'Encerrada sem resultado', color: 'var(--s-gray)' },
 };
 const RES_ORDER = ['aprovada', 'nao_aprovada', 'sem_retorno', 'aberto', 'encerrada'];
+const PRIO = { alta: { label: 'Alta', color: 'var(--s-late)' }, media: { label: 'Média', color: 'var(--text-2)' }, baixa: { label: 'Baixa', color: 'var(--text-3)' } };
 
-// ---------------------------------------------------------------- estado
+const PAGES = {
+  geral:      { title: 'Visão geral',  icon: 'grid' },
+  andamento:  { title: 'Em andamento', icon: 'hourglass' },
+  vencidas:   { title: 'Vencidas',     icon: 'alert' },
+  concluidas: { title: 'Concluídas',   icon: 'checkCircle' },
+  ajuda:      { title: 'Como calculamos', icon: 'help' },
+};
+
+const PERIODS = [
+  ['all', 'Todo o período'], ['today', 'Hoje'], ['week', 'Esta semana'], ['month', 'Este mês'],
+  ['lastmonth', 'Mês passado'], ['30d', 'Últimos 30 dias'], ['3m', 'Últimos 3 meses'], ['6m', 'Últimos 6 meses'],
+  ['year', 'Este ano'], ['custom', 'Personalizado…'],
+];
+
+// ============================================================ estado
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const state = {
-  rows: [],
-  demo: false,
-  loadedAt: null,
-  sort: { key: 'sit', dir: 1 },   // empate: Data Limite mais próxima primeiro
-  f: { de: '', ate: '', resp: '', prod: '', sit: '', tipo: '', pipe: '', busca: '' },
+  rows: [], demo: false, loadedAt: null,
+  page: 'geral',
+  f: { period: 'all', de: '', ate: '', emp: '', resp: '', prod: '', tipo: '', sit: '', busca: '' },
+  valueMode: 'abertas',
+  sort: {},
+  limit: {},
+  open: new Set(),
+  combo: { open: false, q: '' },
 };
 
-// ---------------------------------------------------------------- datas
+// ============================================================ utilitários
 const today = (() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); })();
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 function parseD(v) {
   if (!v || typeof v !== 'string') return null;
-  const m = v.match(/^(\d{4})-(\d{2})-(\d{2})/);           // a API devolve "2026-09-27T03:00:00+03:00": vale só a data
+  const m = v.match(/^(\d{4})-(\d{2})-(\d{2})/);   // a API devolve "2026-09-27T03:00:00+03:00": vale só o dia
   return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
 }
 const days = (a, b) => Math.round((a - b) / 864e5);
-const fmtD = (d) => d ? d.toLocaleDateString('pt-BR') : '—';
-const isoD = (d) => d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : '';
+const fmtD = (d) => (d ? d.toLocaleDateString('pt-BR') : '—');
+const isoD = (d) => (d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : '');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const normProd = (s) => (s || '').trim().replace(/\s+/g, ' ');
+const plural = (n, s, p) => `${n} ${n === 1 ? s : p}`;
+const sum = (arr, fn) => arr.reduce((a, x) => a + (fn(x) || 0), 0);
+const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+function money(v, compact = true) {
+  if (!compact || Math.abs(v) < 10000) return BRL.format(v || 0);
+  const units = [[1e9, 'bi'], [1e6, 'mi'], [1e3, 'mil']];
+  for (const [n, u] of units) if (Math.abs(v) >= n) return `R$ ${(v / n).toLocaleString('pt-BR', { maximumFractionDigits: v / n >= 100 ? 0 : 1 })} ${u}`;
+  return BRL.format(v);
+}
+const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '—');
 
-// ---------------------------------------------------------------- regra de situação
-// Concluída: resultado Aprovada/Não aprovada.
-// Vencida: resultado "Sem retorno/Vencida" (o fluxo grava no D-0) ou passou da Data Limite sem resultado.
-// Encerrada sem resultado: negócio em etapa final (ganho/perdido) sem resultado.
-// Em andamento: em dia (>15 dias), próxima do vencimento (0-15) ou aguardando prazo (sem Data Limite).
+// ============================================================ regras
 function classify(r) {
+  if (!r.isHml) {
+    if (r.gc === 'reprovado') return 'reprovada_gc';
+    if (r.semantics === 'S' || r.semantics === 'F') return 'descartada';
+    if (r.gc === 'pendente') return 'aguardando_gc';
+    if (r.gc === 'aprovado') return 'aguardando_inicio';
+    return 'descartada';
+  }
   if (r.result === 'aprovada' || r.result === 'nao_aprovada') return 'concluida';
   if (r.result === 'sem_retorno') return 'vencida';
   if (r.semantics === 'S' || r.semantics === 'F') return 'encerrada';
@@ -90,6 +165,13 @@ function classify(r) {
   if (r.diasRestantes < 0) return 'vencida';
   if (r.diasRestantes <= CFG.PROXIMO_DIAS) return 'proxima';
   return 'em_dia';
+}
+// desfecho comercial, usado nos valores "convertido x perdido"
+function desfecho(r) {
+  if (r.result === 'aprovada' || r.semantics === 'S') return 'convertido';
+  if (r.result === 'nao_aprovada' || r.semantics === 'F' || r.sit === 'reprovada_gc') return 'perdido';
+  if (r.result === 'sem_retorno' && r.enc && r.enc < today) return 'perdido';
+  return 'aberto';
 }
 
 function buildRow(raw, ctx) {
@@ -100,31 +182,50 @@ function buildRow(raw, ctx) {
     stageId: raw.STAGE_ID,
     stage: ctx.stages[raw.STAGE_ID]?.name || raw.STAGE_ID,
     semantics: ctx.stages[raw.STAGE_ID]?.semantics || null,
-    pipeId: String(raw.CATEGORY_ID ?? '0'),
-    pipe: ctx.pipes[String(raw.CATEGORY_ID ?? '0')] || `Pipeline ${raw.CATEGORY_ID}`,
-    company: ctx.companies[raw.COMPANY_ID] || '—',
+    company: ctx.companies[raw.COMPANY_ID] || '',
     respId: String(raw.ASSIGNED_BY_ID || ''),
     resp: ctx.users[raw.ASSIGNED_BY_ID] || (raw.ASSIGNED_BY_ID ? `Usuário ${raw.ASSIGNED_BY_ID}` : '—'),
+    valor: +raw.OPPORTUNITY || 0,
+    created: parseD(raw.DATE_CREATE),
+    moved: parseD(raw.MOVED_TIME),
+    emp: ctx.enums.empGrupo[raw[F.empGrupo]] || '',
     product: normProd(raw[F.product]) || 'Sem produto informado',
-    tipo: ctx.enums.tipo[raw[F.tipo]] || '—',
+    qty: raw[F.qty] ? +raw[F.qty] : null,
+    prio: CFG.PRIO_IDS[raw[F.prio]] || null,
+    tipo: ctx.enums.tipo[raw[F.tipo]] || '',
+    motivo: (raw[F.motivo] || '').trim(),
+    just: (raw[F.just] || '').trim(),
+    gc: CFG.GC_IDS[raw[F.gc]] || null,
+    gcLabel: ctx.enums.gc[raw[F.gc]] || '',
+    decisao: parseD(raw[F.decisao]),
+    aprovador: ctx.users[String(raw[F.aprovador] || '').replace('user_', '')] || '',
+    motivoRep: (raw[F.motivoRep] || '').trim(),
     start: parseD(raw[F.start]),
     limit: parseD(raw[F.limit]),
     enc: parseD(raw[F.enc]),
+    prorrog: CFG.PRORROG_IDS[raw[F.prorrog]] || null,
+    prorrogLabel: ctx.enums.prorrog[raw[F.prorrog]] || '',
+    prorrogJust: (raw[F.prorrogJust] || '').trim(),
     result: CFG.RESULT_IDS[raw[F.result]] || null,
     resultLabel: ctx.enums.result[raw[F.result]] || '',
-    prorrog: ctx.enums.prorrog[raw[F.prorrog]] || '',
+    proxAcao: ctx.enums.proxAcao[raw[F.proxAcao]] || '',
     recolh: ctx.enums.recolh[raw[F.recolh]] || '',
   };
+  r.isHml = !!r.start;
   r.productKey = r.product.toLowerCase();
   r.diasRestantes = r.limit ? days(r.limit, today) : null;
   r.sit = classify(r);
-  r.aberta = r.sit !== 'concluida' && r.sit !== 'encerrada';
+  r.aberta = ABERTAS.includes(r.sit);
   r.diasAndamento = r.aberta && r.start ? Math.max(0, days(today, r.start)) : null;
+  r.atraso = r.sit === 'vencida' && r.limit ? Math.max(0, days(today, r.limit)) : null;
   r.resKey = r.result || (r.sit === 'encerrada' ? 'encerrada' : 'aberto');
+  r.desfecho = desfecho(r);
+  r.ref = r.start || r.decisao || r.moved || r.created;   // data usada no filtro de período
+  r.diasNoGC = r.sit === 'aguardando_gc' && r.moved ? days(today, r.moved) : null;
   return r;
 }
 
-// ---------------------------------------------------------------- Bitrix24 (BX24.js)
+// ============================================================ Bitrix24 (BX24.js)
 function call(method, p = {}) {
   return new Promise((resolve, reject) => {
     BX24.callMethod(method, p, (res) => {
@@ -142,190 +243,243 @@ async function listAll(method, p = {}) {
   }
   return out;
 }
-function batch(cmds) {
-  return new Promise((resolve) => BX24.callBatch(cmds, resolve));
-}
 
 async function loadFromBitrix() {
   const F = CFG.F;
-  const fields = (await call('crm.deal.fields')).data();
+  const [fieldsRes, stageRes] = await Promise.all([
+    call('crm.deal.fields'),
+    call('crm.status.list', { filter: { ENTITY_ID: `DEAL_STAGE_${CFG.PIPELINE}` } }),
+  ]);
+  const fields = fieldsRes.data();
   const enumOf = (code) => Object.fromEntries((fields[code]?.items || []).map((i) => [String(i.ID), i.VALUE]));
-  const enums = { tipo: enumOf(F.tipo), result: enumOf(F.result), prorrog: enumOf(F.prorrog), recolh: enumOf(F.recolh) };
+  const enums = {};
+  ['empGrupo', 'tipo', 'gc', 'prorrog', 'result', 'proxAcao', 'recolh'].forEach((k) => { enums[k] = enumOf(F[k]); });
 
-  // 1 homologação = 1 negócio com Data de Início preenchida (em qualquer pipeline)
   const deals = await listAll('crm.deal.list', {
-    filter: { ['!' + F.start]: '' },
-    select: ['ID', 'TITLE', 'STAGE_ID', 'CATEGORY_ID', 'COMPANY_ID', 'ASSIGNED_BY_ID', ...Object.values(F)],
-    order: { ID: 'ASC' },
+    filter: { CATEGORY_ID: CFG.PIPELINE },
+    select: ['ID', 'TITLE', 'STAGE_ID', 'COMPANY_ID', 'ASSIGNED_BY_ID', 'OPPORTUNITY', 'DATE_CREATE', 'MOVED_TIME', ...Object.values(F)],
+    order: { ID: 'DESC' },
   });
+  // só o que entrou no processo de homologação: pediu aprovação ao GC ou tem Data de Início
+  const relevant = deals.filter((d) => d[F.gc] || d[F.start]);
 
-  const cats = [...new Set(deals.map((d) => String(d.CATEGORY_ID ?? '0')))];
-  const userIds = [...new Set(deals.map((d) => d.ASSIGNED_BY_ID).filter(Boolean))];
-  const companyIds = [...new Set(deals.map((d) => d.COMPANY_ID).filter((x) => x && x !== '0'))];
-
-  const [catRes, stageRes, users, companies] = await Promise.all([
-    call('crm.category.list', { entityTypeId: 2 }),
-    cats.length ? batch(Object.fromEntries(cats.map((c) => [`s${c}`, ['crm.status.list', { filter: { ENTITY_ID: c === '0' ? 'DEAL_STAGE' : `DEAL_STAGE_${c}` } }]]))) : {},
+  const userIds = [...new Set(relevant.flatMap((d) => [d.ASSIGNED_BY_ID, String(d[F.aprovador] || '').replace('user_', '')]).filter((x) => x && x !== '0'))];
+  const companyIds = [...new Set(relevant.map((d) => d.COMPANY_ID).filter((x) => x && x !== '0'))];
+  const [users, companies] = await Promise.all([
     userIds.length ? listAll('user.get', { filter: { ID: userIds } }) : [],
     companyIds.length ? listAll('crm.company.list', { filter: { ID: companyIds }, select: ['ID', 'TITLE'] }) : [],
   ]);
 
-  const pipes = {};
-  (catRes.data().categories || []).forEach((c) => { pipes[String(c.id)] = c.name; });
   const stages = {};
-  Object.values(stageRes).forEach((r) => {
-    if (r.error && r.error()) return;
-    (r.data() || []).forEach((s) => { stages[s.STATUS_ID] = { name: s.NAME, semantics: s.SEMANTICS || null }; });
-  });
+  stageRes.data().forEach((s) => { stages[s.STATUS_ID] = { name: s.NAME, semantics: s.SEMANTICS || null }; });
   const ctx = {
-    enums, pipes, stages,
-    users: Object.fromEntries(users.map((u) => [u.ID, `${u.NAME || ''} ${u.LAST_NAME || ''}`.trim() || u.EMAIL])),
-    companies: Object.fromEntries(companies.map((c) => [c.ID, c.TITLE])),
+    enums, stages,
+    users: Object.fromEntries(users.map((u) => [String(u.ID), `${u.NAME || ''} ${u.LAST_NAME || ''}`.trim() || u.EMAIL])),
+    companies: Object.fromEntries(companies.map((c) => [String(c.ID), c.TITLE])),
   };
-  return deals.map((d) => buildRow(d, ctx));
+  return relevant.map((d) => buildRow(d, ctx));
 }
 
-function loadDemo() {
-  return DEMO.build(today).map((d) => buildRow(d.raw, d.ctx));
+// ============================================================ período e filtros
+function periodRange() {
+  const p = state.f.period;
+  const y = today.getFullYear(), m = today.getMonth();
+  const dow = (today.getDay() + 6) % 7; // segunda = 0
+  switch (p) {
+    case 'today': return [today, today];
+    case 'week': return [addDays(today, -dow), addDays(today, 6 - dow)];
+    case 'month': return [new Date(y, m, 1), new Date(y, m + 1, 0)];
+    case 'lastmonth': return [new Date(y, m - 1, 1), new Date(y, m, 0)];
+    case '30d': return [addDays(today, -29), today];
+    case '3m': return [new Date(y, m - 2, 1), today];
+    case '6m': return [new Date(y, m - 5, 1), today];
+    case 'year': return [new Date(y, 0, 1), new Date(y, 11, 31)];
+    case 'custom': return [parseD(state.f.de), parseD(state.f.ate)];
+    default: return [null, null];
+  }
+}
+function periodLabel() {
+  const [a, b] = periodRange();
+  if (!a && !b) return 'Todo o período';
+  return `${a ? fmtD(a) : '…'} – ${b ? fmtD(b) : '…'}`;
 }
 
-// ---------------------------------------------------------------- filtros
-function applyFilters(rows, skip = []) {
+function filterRows(rows, { skipPeriod = false, skipSit = false, skipProd = false } = {}) {
   const f = state.f;
-  const de = f.de ? parseD(f.de) : null;
-  const ate = f.ate ? parseD(f.ate) : null;
+  const [de, ate] = skipPeriod ? [null, null] : periodRange();
   const q = f.busca.trim().toLowerCase();
   return rows.filter((r) => {
-    if (de && (!r.start || r.start < de)) return false;
-    if (ate && (!r.start || r.start > ate)) return false;
+    if (de && (!r.ref || r.ref < de)) return false;
+    if (ate && (!r.ref || r.ref > ate)) return false;
+    if (f.emp && r.emp !== f.emp) return false;
     if (f.resp && r.respId !== f.resp) return false;
     if (f.tipo && r.tipo !== f.tipo) return false;
-    if (f.pipe && r.pipeId !== f.pipe) return false;
-    if (!skip.includes('prod') && f.prod && r.productKey !== f.prod) return false;
-    if (!skip.includes('sit') && f.sit) {
-      if (f.sit === 'andamento' ? !EM_ANDAMENTO.includes(r.sit) : r.sit !== f.sit) return false;
-    }
+    if (!skipProd && f.prod && r.productKey !== f.prod) return false;
+    if (!skipSit && f.sit && r.sit !== f.sit) return false;
     if (q && !(`${r.id} ${r.title} ${r.company} ${r.product}`.toLowerCase().includes(q))) return false;
     return true;
   });
 }
+const hml = (rows) => rows.filter((r) => r.isHml);
 
-function fillSelect(el, options, value) {
-  el.innerHTML = options.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
-  el.value = options.some(([v]) => v === value) ? value : '';
-}
-function buildFilterOptions() {
-  const rows = state.rows;
-  const uniq = (fn) => [...new Map(rows.map((r) => fn(r))).entries()].sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'));
-  fillSelect($('fResp'), [['', 'Todos'], ...uniq((r) => [r.respId, r.resp])], state.f.resp);
-  fillSelect($('fProd'), [['', 'Todos'], ...uniq((r) => [r.productKey, r.product])], state.f.prod);
-  fillSelect($('fSit'), [['', 'Todas'], ['andamento', 'Em andamento (todas)'], ...SIT_ORDER.map((k) => [k, SIT[k].label])], state.f.sit);
-  fillSelect($('fTipo'), [['', 'Todos'], ...uniq((r) => [r.tipo, r.tipo])], state.f.tipo);
-  fillSelect($('fPipe'), [['', 'Todos'], ...uniq((r) => [r.pipeId, r.pipe])], state.f.pipe);
-}
+// ============================================================ componentes
+let TIPS = [];
+const tip = (html) => { TIPS.push(html); return `data-tip="${TIPS.length - 1}"`; };
 
-// ---------------------------------------------------------------- render
-function render() {
-  const all = state.rows;
-  const rows = applyFilters(all);
-  renderKpis(applyFilters(all, ['sit']));
-  renderSitChart(applyFilters(all, ['sit']));
-  renderProdChart(applyFilters(all, ['prod']));
-  renderTable(rows);
-  const hora = state.loadedAt ? state.loadedAt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
-  $('sub').textContent = `${all.length} homologações registradas · atualizado às ${hora}`;
-  fit();
+function kpi({ label, icon, color, value, note = '', href, sit, tipHtml, extra = '', cls = '' }) {
+  const mark = icon ? `<span style="color:${color || 'var(--text-2)'};display:inline-flex">${ic(icon)}</span>` : '';
+  const inner = `<div class="k-label">${mark}${esc(label)}</div><div class="k-value">${value}</div>${note ? `<div class="k-note">${note}</div>` : ''}${extra}`;
+  const t = tipHtml ? tip(tipHtml) : '';
+  return href
+    ? `<a class="card kpi ${cls}" href="${href}" ${sit ? `data-sitlink="${sit}"` : ''} ${t}>${inner}<span class="go">${ic('arrowRight')}</span></a>`
+    : `<div class="card kpi ${cls}" ${t}>${inner}</div>`;
 }
 
-function renderKpis(rows) {
-  const n = (k) => rows.filter((r) => (Array.isArray(k) ? k.includes(r.sit) : r.sit === k)).length;
-  const comResultado = rows.filter((r) => r.result);
-  const aprov = comResultado.filter((r) => r.result === 'aprovada').length;
-  const abertas = rows.filter((r) => r.diasAndamento != null);
-  const media = abertas.length ? Math.round(abertas.reduce((s, r) => s + r.diasAndamento, 0) / abertas.length) : null;
-  const cards = [
-    { key: 'andamento', label: 'Em andamento', value: n(EM_ANDAMENTO), note: `${n('sem_prazo')} aguardando prazo`, dot: '#257de0' },
-    { key: 'proxima', label: 'Próximas do vencimento', value: n('proxima'), note: `até ${CFG.PROXIMO_DIAS} dias da Data Limite`, ic: 'proxima' },
-    { key: 'vencida', label: 'Vencidas', value: n('vencida'), note: 'passaram da Data Limite', ic: 'vencida' },
-    { key: 'concluida', label: 'Concluídas', value: n('concluida'), note: 'com resultado Aprovada ou Não aprovada', ic: 'concluida' },
-    { label: 'Resultado positivo', value: comResultado.length ? `${Math.round((aprov / comResultado.length) * 100)}%` : '—', note: `${aprov} aprovadas de ${comResultado.length} com resultado` },
-    { label: 'Tempo médio em aberto', value: media != null ? `${media} d` : '—', note: 'desde a Data de Início, das não concluídas' },
-  ];
-  $('kpis').innerHTML = cards.map((c) => {
-    const mark = c.ic ? icon(SIT[c.ic].icon, SIT[c.ic].color) : c.dot ? `<span class="dot" style="background:${c.dot}"></span>` : '';
-    const inner = `<div class="label">${mark}${esc(c.label)}</div><div class="value">${c.value}</div><div class="note">${esc(c.note)}</div>`;
-    return c.key
-      ? `<button class="kpi${state.f.sit === c.key ? ' active' : ''}" data-sit="${c.key}" title="Filtrar: ${esc(c.label)}">${inner}</button>`
-      : `<div class="kpi">${inner}</div>`;
-  }).join('');
+function badge(sitKey) {
+  const s = SIT[sitKey];
+  return `<span class="badge"><span style="color:${s.color};display:inline-flex">${ic(s.icon)}</span>${s.label}</span>`;
 }
 
-function renderSitChart(rows) {
-  const counts = SIT_ORDER.map((k) => [k, rows.filter((r) => r.sit === k).length]).filter(([, v]) => v > 0);
-  const max = Math.max(1, ...counts.map(([, v]) => v));
-  if (!counts.length) { $('chartSit').innerHTML = '<div class="empty">Nenhuma homologação no filtro.</div>'; return; }
-  $('chartSit').innerHTML = `<div class="hbars">${counts.map(([k, v]) => `
-    <button class="hbar${state.f.sit === k ? ' active' : ''}" data-sit="${k}" data-tip="sit:${k}:${v}">
-      <span class="name">${icon(SIT[k].icon, SIT[k].color)}${esc(SIT[k].label)}</span>
-      <span class="track"><span class="seg" style="width:${(v / max) * 100}%;background:${SIT[k].color};border-radius:0 4px 4px 0"></span></span>
-      <span class="num">${v}</span>
-    </button>`).join('')}</div>`;
+function chartCard(title, sub, body, extraHead = '') {
+  return `<article class="card"><div class="card-head"><div><h2>${title}</h2>${sub ? `<p>${sub}</p>` : ''}</div>${extraHead}</div>${body}</article>`;
 }
 
-function renderProdChart(rows) {
-  const groups = new Map();
-  rows.forEach((r) => {
-    if (!groups.has(r.productKey)) groups.set(r.productKey, { key: r.productKey, name: r.product, total: 0, by: {} });
-    const g = groups.get(r.productKey);
-    g.total++; g.by[r.resKey] = (g.by[r.resKey] || 0) + 1;
-  });
-  let list = [...groups.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'pt-BR'));
-  if (list.length > CFG.TOP_PRODUTOS) {
-    const rest = list.slice(CFG.TOP_PRODUTOS - 1);
-    const outros = { key: '', name: `Outros (${rest.length} produtos)`, total: 0, by: {}, outros: true };
-    rest.forEach((g) => { outros.total += g.total; Object.entries(g.by).forEach(([k, v]) => { outros.by[k] = (outros.by[k] || 0) + v; }); });
-    list = [...list.slice(0, CFG.TOP_PRODUTOS - 1), outros];
-  }
-  const used = RES_ORDER.filter((k) => list.some((g) => g.by[k]));
-  $('legendProd').innerHTML = used.map((k) => `<span><i style="background:${RES[k].color}"></i>${RES[k].label}</span>`).join('');
-  if (!list.length) { $('chartProd').innerHTML = '<div class="empty">Nenhuma homologação no filtro.</div>'; return; }
-  const max = Math.max(1, ...list.map((g) => g.total));
-  $('chartProd').innerHTML = `<div class="hbars">${list.map((g, gi) => {
-    const segs = RES_ORDER.filter((k) => g.by[k]);
-    return `<button class="hbar${state.f.prod && state.f.prod === g.key ? ' active' : ''}" ${g.outros ? 'data-noop="1"' : `data-prod="${esc(g.key)}"`} data-tip="prod:${gi}">
-      <span class="name" title="${esc(g.name)}">${esc(g.name)}</span>
-      <span class="track" style="width:${(g.total / max) * 100}%">${segs.map((k) => `<span class="seg" style="flex:${g.by[k]};background:${RES[k].color}"></span>`).join('')}</span>
-      <span class="num">${g.total}</span>
-    </button>`;
+// barras horizontais (empilhadas ou simples)
+function hbars(items, { action } = {}) {
+  if (!items.length) return '<div class="empty">Nada para mostrar com esses filtros.</div>';
+  const max = Math.max(1, ...items.map((it) => it.total));
+  return `<div class="hbars">${items.map((it) => {
+    const tag = action && it.key != null ? 'button' : 'div';
+    const attrs = tag === 'button' ? `data-action="${action}" data-val="${esc(it.key)}"` : '';
+    const segs = it.segs.filter((s) => s.v > 0);
+    const t = tip(`<b>${esc(it.label)}</b> · ${it.total}` + (segs.length > 1 || it.tipAll
+      ? segs.map((s) => `<div class="row"><i style="background:${s.color}"></i>${esc(s.label)}: ${s.v}${s.extra || ''}</div>`).join('') : (it.tipExtra || '')));
+    return `<${tag} class="hbar${it.on ? ' on' : ''}" ${attrs} ${t}>
+      <span class="name" title="${esc(it.label)}">${it.icon || ''}${esc(it.label)}</span>
+      <span class="track" style="width:${(it.total / max) * 100}%">${segs.map((s) => `<span style="flex:${s.v};background:${s.color}"></span>`).join('')}</span>
+      <span class="v">${it.display ?? it.total}</span>
+    </${tag}>`;
   }).join('')}</div>`;
-  $('chartProd').__list = list;
 }
 
-const COLS = [
-  { key: 'id', label: 'ID', num: true, val: (r) => +r.id, html: (r) => `<a href="#" data-open="${r.id}">${r.id}</a>` },
-  { key: 'title', label: 'Negócio', cls: 'title', val: (r) => r.title, html: (r) => `<span title="${esc(r.title)}">${esc(r.title)}</span>` },
-  { key: 'sit', label: 'Situação', val: (r) => SIT_PRIORIDADE.indexOf(r.sit),
-    html: (r) => `<span class="badge">${icon(SIT[r.sit].icon, SIT[r.sit].color)}${SIT[r.sit].label}</span>` },
-  { key: 'product', label: 'Produto', val: (r) => r.product },
-  { key: 'resp', label: 'GC responsável', val: (r) => r.resp },
-  { key: 'start', label: 'Início', val: (r) => r.start, html: (r) => fmtD(r.start) },
-  { key: 'limit', label: 'Data limite', val: (r) => r.limit, html: (r) => fmtD(r.limit) },
-  { key: 'diasRestantes', label: 'Dias p/ limite', num: true, val: (r) => (r.aberta ? r.diasRestantes : null),
-    html: (r) => (!r.aberta || r.diasRestantes == null ? '<span class="muted">—</span>' : r.diasRestantes < 0 ? `<span class="late">${r.diasRestantes}</span>` : r.diasRestantes) },
-  { key: 'diasAndamento', label: 'Dias em andamento', num: true, val: (r) => r.diasAndamento, html: (r) => r.diasAndamento ?? '<span class="muted">—</span>' },
-  { key: 'resultLabel', label: 'Resultado', val: (r) => r.resultLabel, html: (r) => esc(r.resultLabel) || '<span class="muted">—</span>' },
-  { key: 'enc', label: 'Encerramento', val: (r) => r.enc, html: (r) => fmtD(r.enc) },
-  { key: 'company', label: 'Empresa', val: (r) => r.company },
-  { key: 'tipo', label: 'Tipo', val: (r) => r.tipo },
-  { key: 'prorrog', label: 'Prorrogação', val: (r) => r.prorrog, html: (r) => esc(r.prorrog) || '<span class="muted">—</span>' },
-  { key: 'recolh', label: 'Devolução', val: (r) => r.recolh, html: (r) => esc(r.recolh) || '<span class="muted">—</span>' },
-  { key: 'pipe', label: 'Pipeline', val: (r) => r.pipe },
-  { key: 'stage', label: 'Fase', cls: 'title', val: (r) => r.stage, html: (r) => `<span title="${esc(r.stage)}">${esc(r.stage)}</span>` },
-];
+function legend(keys, dict) {
+  return `<div class="legend">${keys.map((k) => `<span><i style="background:${dict[k].color}"></i>${dict[k].label}</span>`).join('')}</div>`;
+}
 
-function sortRows(rows) {
-  const col = COLS.find((c) => c.key === state.sort.key) || COLS[0];
-  const dir = state.sort.dir;
+function groupBy(rows, keyFn, labelFn) {
+  const m = new Map();
+  rows.forEach((r) => {
+    const k = keyFn(r);
+    if (!m.has(k)) m.set(k, { key: k, label: labelFn(r), rows: [] });
+    m.get(k).rows.push(r);
+  });
+  return [...m.values()].sort((a, b) => b.rows.length - a.rows.length || String(a.label).localeCompare(String(b.label), 'pt-BR'));
+}
+function topN(groups, n) {
+  if (groups.length <= n) return groups;
+  const rest = groups.slice(n - 1);
+  return [...groups.slice(0, n - 1), { key: null, label: `Outros (${rest.length})`, rows: rest.flatMap((g) => g.rows) }];
+}
+
+// gráfico: resultados por produto
+function chartProdutos(rows) {
+  const groups = topN(groupBy(rows, (r) => r.productKey, (r) => r.product), CFG.TOP);
+  const used = RES_ORDER.filter((k) => rows.some((r) => r.resKey === k));
+  const items = groups.map((g) => ({
+    key: g.key, label: g.label, total: g.rows.length, on: state.f.prod && state.f.prod === g.key, tipAll: true,
+    segs: RES_ORDER.map((k) => ({ v: g.rows.filter((r) => r.resKey === k).length, color: RES[k].color, label: RES[k].label })),
+  }));
+  return legend(used, RES) + hbars(items, { action: 'prod' });
+}
+
+// gráfico: abertas por responsável, empilhado por situação
+function chartResponsaveis(rows, keys = ['vencida', 'proxima', 'em_dia', 'sem_prazo']) {
+  const groups = topN(groupBy(rows, (r) => r.respId, (r) => r.resp), CFG.TOP);
+  const used = keys.filter((k) => rows.some((r) => r.sit === k));
+  const items = groups.map((g) => ({
+    key: g.key, label: g.label, total: g.rows.length, on: state.f.resp && state.f.resp === g.key, tipAll: true,
+    segs: keys.map((k) => ({ v: g.rows.filter((r) => r.sit === k).length, color: SIT[k].color, label: SIT[k].label })),
+  }));
+  return legend(used, SIT) + hbars(items, { action: 'resp' });
+}
+
+// funil do processo
+function funnel(all) {
+  const steps = [
+    ['Solicitações enviadas ao GC', all.filter((r) => r.gc || r.isHml)],
+    ['Aprovadas pelo GC', all.filter((r) => r.gc === 'aprovado' || r.isHml)],
+    ['Homologação iniciada', all.filter((r) => r.isHml)],
+    ['Resultado registrado', all.filter((r) => r.result)],
+    ['Aprovadas pelo cliente', all.filter((r) => r.result === 'aprovada')],
+  ];
+  const max = Math.max(1, steps[0][1].length);
+  const reprov = all.filter((r) => r.gc === 'reprovado').length;
+  const pend = all.filter((r) => r.sit === 'aguardando_gc').length;
+  let html = '<div class="funnel">';
+  steps.forEach(([label, rs], i) => {
+    const prevN = i > 0 ? steps[i - 1][1].length : 0;
+    const conv = i === 0 ? '<small>início do processo</small>' : prevN ? `<small>${pct(rs.length, prevN)} da etapa anterior</small>` : '';
+    html += `<div class="f-row" ${tip(`<b>${label}</b><div>${plural(rs.length, 'negócio', 'negócios')} · ${money(sum(rs, (r) => r.valor), false)}</div>`)}>
+      <span class="f-name">${label}${conv}</span>
+      <span class="f-track"><span class="f-bar" style="width:${(rs.length / max) * 100}%;opacity:${1 - i * 0.12}"></span></span>
+      <span class="f-v">${rs.length}</span></div>`;
+  });
+  html += `</div><div class="f-note"><b>${reprov}</b> reprovadas pelo GC · <b>${pend}</b> aguardando a decisão do GC</div>`;
+  return html;
+}
+
+// lista "precisa de atenção"
+function attentionList(rows, n = 6) {
+  const list = rows.filter((r) => r.sit === 'vencida' || r.sit === 'proxima')
+    .sort((a, b) => (a.diasRestantes ?? -999) - (b.diasRestantes ?? -999)).slice(0, n);
+  if (!list.length) return '<div class="empty">Nenhuma homologação vencida ou perto de vencer.</div>';
+  return `<div class="alist">${list.map((r) => {
+    const s = SIT[r.sit];
+    const d = r.sit === 'vencida'
+      ? `<span class="late">${r.atraso != null ? plural(r.atraso, 'dia', 'dias') : 'Sem retorno'}</span><small>${r.atraso != null ? 'de atraso' : 'resultado automático'}</small>`
+      : `<span class="warn">${r.diasRestantes === 0 ? 'Vence hoje' : plural(r.diasRestantes, 'dia', 'dias')}</span><small>${r.diasRestantes === 0 ? fmtD(r.limit) : 'para o limite'}</small>`;
+    return `<button class="aitem" data-action="open" data-val="${r.id}">
+      <span class="pill-ico" style="color:${s.color};background:color-mix(in srgb, ${s.color} 14%, transparent)">${ic(s.icon)}</span>
+      <span style="min-width:0"><div class="t">${esc(r.title)}</div><div class="s">${esc(r.product)} · ${esc(r.resp)}</div></span>
+      <span class="d">${d}</span></button>`;
+  }).join('')}</div>`;
+}
+
+// ============================================================ tabela
+const COLS = {
+  id:       { label: 'ID', r: true, val: (r) => +r.id, html: (r) => `<span class="muted">${r.id}</span>` },
+  deal:     { label: 'Negócio', val: (r) => r.title, html: (r) => `<div class="deal"><b title="${esc(r.title)}">${esc(r.title)}</b><small>${esc(r.company || 'Sem empresa')}${r.emp ? ` · ${esc(r.emp)}` : ''}</small></div>` },
+  sit:      { label: 'Situação', val: (r) => SIT_PRIORIDADE.indexOf(r.sit), html: (r) => badge(r.sit) },
+  prio:     { label: 'Prioridade', val: (r) => ({ alta: 0, media: 1, baixa: 2 }[r.prio] ?? null), html: (r) => (r.prio ? `<span style="color:${PRIO[r.prio].color};font-weight:600">${PRIO[r.prio].label}</span>` : '<span class="muted">—</span>') },
+  product:  { label: 'Produto', val: (r) => r.product, html: (r) => `<span class="ell" title="${esc(r.product)}">${esc(r.product)}</span>` },
+  tipo:     { label: 'Tipo', val: (r) => r.tipo, html: (r) => esc(r.tipo) || '<span class="muted">—</span>' },
+  resp:     { label: 'GC responsável', val: (r) => r.resp },
+  start:    { label: 'Início', val: (r) => r.start, html: (r) => fmtD(r.start) },
+  limit:    { label: 'Data limite', val: (r) => r.limit, html: (r) => fmtD(r.limit) },
+  enc:      { label: 'Encerramento', val: (r) => r.enc, html: (r) => (r.enc && r.enc < today && r.aberta ? `<span class="late">${fmtD(r.enc)}</span>` : fmtD(r.enc)) },
+  dias:     { label: 'Dias p/ limite', r: true, val: (r) => (r.aberta && r.sit !== 'vencida' ? r.diasRestantes : null),
+              html: (r) => (r.aberta && r.sit !== 'vencida' && r.diasRestantes != null ? (r.diasRestantes <= CFG.PROXIMO_DIAS ? `<span class="warn">${r.diasRestantes}</span>` : r.diasRestantes) : '<span class="muted">—</span>') },
+  atraso:   { label: 'Atraso (dias)', r: true, val: (r) => r.atraso, html: (r) => (r.atraso != null ? `<span class="late">${r.atraso}</span>` : '<span class="muted">—</span>') },
+  andam:    { label: 'Dias em aberto', r: true, val: (r) => r.diasAndamento, html: (r) => r.diasAndamento ?? '<span class="muted">—</span>' },
+  prorrog:  { label: 'Prorrogação', val: (r) => r.prorrogLabel, html: (r) => esc(r.prorrogLabel) || '<span class="muted">—</span>' },
+  result:   { label: 'Resultado', val: (r) => r.resultLabel, html: (r) => (r.result ? `<span style="color:${RES[r.result].color};font-weight:600">${esc(r.resultLabel)}</span>` : '<span class="muted">—</span>') },
+  prox:     { label: 'Próxima ação', val: (r) => r.proxAcao, html: (r) => (r.proxAcao ? `<span class="ell" title="${esc(r.proxAcao)}">${esc(r.proxAcao)}</span>` : '<span class="muted">—</span>') },
+  recolh:   { label: 'Devolução', val: (r) => r.recolh, html: (r) => esc(r.recolh) || '<span class="muted">—</span>' },
+  stage:    { label: 'Fase', val: (r) => r.stage, html: (r) => `<span class="ell" title="${esc(r.stage)}">${esc(r.stage)}</span>` },
+  valor:    { label: 'Valor', r: true, val: (r) => r.valor, html: (r) => money(r.valor, false) },
+  gcDias:   { label: 'Dias no GC', r: true, val: (r) => r.diasNoGC, html: (r) => r.diasNoGC ?? '<span class="muted">—</span>' },
+};
+const PAGE_COLS = {
+  geral:      ['deal', 'sit', 'product', 'resp', 'start', 'limit', 'dias', 'result', 'valor', 'id'],
+  andamento:  ['deal', 'sit', 'prio', 'product', 'resp', 'start', 'limit', 'dias', 'prorrog', 'valor', 'id'],
+  vencidas:   ['deal', 'atraso', 'product', 'resp', 'limit', 'enc', 'result', 'prox', 'recolh', 'valor', 'id'],
+  concluidas: ['deal', 'result', 'product', 'resp', 'start', 'prox', 'recolh', 'stage', 'valor', 'id'],
+};
+const DEFAULT_SORT = { geral: ['sit', 1], andamento: ['dias', 1], vencidas: ['atraso', -1], concluidas: ['start', -1] };
+
+function sortRows(rows, page) {
+  const [key, dir] = state.sort[page] || DEFAULT_SORT[page];
+  const col = COLS[key];
   return [...rows].sort((a, b) => {
     let x = col.val(a), y = col.val(b);
     if (x instanceof Date) x = +x; if (y instanceof Date) y = +y;
@@ -336,113 +490,503 @@ function sortRows(rows) {
   });
 }
 
-function renderTable(rows) {
-  $('count').textContent = `(${rows.length})`;
-  $('thead').innerHTML = COLS.map((c) => `<th data-sort="${c.key}" class="${c.num ? 'num' : ''}">${c.label}${state.sort.key === c.key ? ` <span class="arrow">${state.sort.dir > 0 ? '▲' : '▼'}</span>` : ''}</th>`).join('');
-  if (!rows.length) { $('tbody').innerHTML = `<tr><td colspan="${COLS.length}" class="muted">Nenhuma homologação encontrada com esses filtros.</td></tr>`; return; }
-  $('tbody').innerHTML = sortRows(rows).map((r) => `<tr data-open="${r.id}">${COLS.map((c) =>
-    `<td class="${c.num ? 'num' : ''} ${c.cls || ''}">${c.html ? c.html(r) : esc(c.val(r))}</td>`).join('')}</tr>`).join('');
+function detailHtml(r) {
+  const dl = (pairs) => `<dl>${pairs.filter(([, v]) => v !== undefined).map(([k, v]) => `<dt>${k}</dt><dd>${v === '' || v == null ? '<span class="muted">—</span>' : v}</dd>`).join('')}</dl>`;
+  return `<div class="det">
+    <div><h3>Solicitação</h3>${dl([
+      ['Produto', esc(r.product)], ['Quantidade', r.qty ?? ''], ['Tipo', esc(r.tipo)],
+      ['Prioridade', r.prio ? PRIO[r.prio].label : ''], ['Empresa do grupo', esc(r.emp)],
+      ['Motivo', esc(r.motivo)], ['Justificativa', esc(r.just)]])}</div>
+    <div><h3>Aprovação do GC</h3>${dl([
+      ['Status', esc(r.gcLabel)], ['Data da decisão', r.decisao ? fmtD(r.decisao) : ''],
+      ['Decidido por', esc(r.aprovador)], ['Motivo da reprovação', esc(r.motivoRep)]])}</div>
+    <div><h3>Prazos</h3>${dl([
+      ['Início', fmtD(r.start)], ['Data limite', fmtD(r.limit)], ['Encerramento', fmtD(r.enc)],
+      ['Dias para o limite', r.diasRestantes ?? ''], ['Prorrogação', esc(r.prorrogLabel)],
+      ['Justificativa', esc(r.prorrogJust)]])}</div>
+    <div><h3>Resultado</h3>${dl([
+      ['Situação', SIT[r.sit].label], ['Resultado', esc(r.resultLabel)], ['Próxima ação', esc(r.proxAcao)],
+      ['Devolução', esc(r.recolh)], ['Fase', esc(r.stage)], ['Valor', money(r.valor, false)]])}</div>
+    <div class="full">
+      <button class="btn primary" data-action="bitrix" data-val="${r.id}">${ic('external')} Abrir negócio no Bitrix24</button>
+    </div>
+  </div>`;
 }
 
-// ---------------------------------------------------------------- interação
+function table(rows, page, title, hint = 'Clique na linha para ver os detalhes da homologação.') {
+  const cols = PAGE_COLS[page];
+  const [sk, sd] = state.sort[page] || DEFAULT_SORT[page];
+  const head = `<th class="nosort" style="width:34px"></th>` + cols.map((k) =>
+    `<th class="${COLS[k].r ? 'r' : ''}" data-action="sort" data-val="${k}" aria-sort="${sk === k ? (sd > 0 ? 'ascending' : 'descending') : 'none'}">${COLS[k].label}${sk === k ? `<span class="arrow">${sd > 0 ? '↑' : '↓'}</span>` : ''}</th>`).join('');
+  const limit = state.limit[page] || 25;
+  const sorted = sortRows(rows, page);
+  const body = rows.length ? sorted.slice(0, limit).map((r) => {
+    const open = state.open.has(r.id);
+    return `<tr class="row${open ? ' open' : ''}" data-action="toggle" data-val="${r.id}" tabindex="0" aria-expanded="${open}">
+      <td><span class="chev">${ic('chevRight')}</span></td>
+      ${cols.map((k) => `<td class="${COLS[k].r ? 'r' : ''}">${COLS[k].html ? COLS[k].html(r) : esc(COLS[k].val(r))}</td>`).join('')}</tr>
+      ${open ? `<tr class="detail"><td colspan="${cols.length + 1}">${detailHtml(r)}</td></tr>` : ''}`;
+  }).join('') : `<tr><td colspan="${cols.length + 1}" class="empty">Nenhuma homologação com esses filtros.</td></tr>`;
+  return `<section class="card table-card" id="tabela">
+    <div class="table-top"><h2>${title}<span class="c">${rows.length}</span></h2><p>${hint}</p></div>
+    <div class="table-wrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>
+    ${rows.length > limit ? `<div class="more"><button class="btn" data-action="more">Mostrar mais ${Math.min(25, rows.length - limit)} de ${rows.length - limit} restantes</button></div>` : ''}</section>`;
+}
+
+// ============================================================ páginas
+function heroAbertas(rows) {
+  const ab = rows.filter((r) => r.aberta);
+  const keys = ['em_dia', 'proxima', 'vencida', 'sem_prazo'];
+  const target = { em_dia: '#andamento', proxima: '#andamento', sem_prazo: '#andamento', vencida: '#vencidas' };
+  const counts = keys.map((k) => [k, ab.filter((r) => r.sit === k).length]);
+  const valor = sum(ab, (r) => r.valor);
+  return `<div class="card kpi hero">
+    <div class="k-label"><span style="color:var(--text-2);display:inline-flex">${ic('hourglass')}</span>Homologações abertas</div>
+    <div class="k-value">${ab.length}</div>
+    <div class="hero-meta"><b>${money(valor)}</b> em negociação · ${plural(ab.filter((r) => r.prorrog === 'aprovada').length, 'prorrogada', 'prorrogadas')}</div>
+    <div class="hero-fill"></div>
+    <div class="stack" role="img" aria-label="Distribuição por situação">${counts.filter(([, v]) => v).map(([k, v]) =>
+      `<span style="flex:${v};background:${SIT[k].color}" ${tip(`<b>${SIT[k].label}</b><div>${v} de ${ab.length} (${pct(v, ab.length)})</div>`)}></span>`).join('') || '<span style="flex:1;background:var(--card-2)"></span>'}</div>
+    <div class="legend-grid">${counts.map(([k, v]) =>
+      `<a class="lg" href="${target[k]}" data-sitlink="${k}"><span class="sw" style="background:${SIT[k].color}"></span>${SIT[k].label}<span class="n">${v}</span></a>`).join('')}</div>
+  </div>`;
+}
+
+function valueCard(rows) {
+  const modes = { abertas: 'Abertas', convertidas: 'Ganhas', perdidas: 'Perdidas', todas: 'Todas' };
+  const pick = {
+    abertas: rows.filter((r) => r.aberta),
+    convertidas: rows.filter((r) => r.desfecho === 'convertido'),
+    perdidas: rows.filter((r) => r.desfecho === 'perdido'),
+    todas: rows,
+  }[state.valueMode];
+  const v = sum(pick, (r) => r.valor);
+  return kpi({
+    label: 'Valor das homologações', icon: 'coins', value: money(v),
+    note: `${plural(pick.length, 'negócio', 'negócios')}${pick.length ? ` · média ${money(v / pick.length)}` : ''}`,
+    tipHtml: `<b>${money(v, false)}</b><div>Soma do campo Valor dos negócios</div>`,
+    extra: `<div class="seg" role="tablist">${Object.entries(modes).map(([k, l]) =>
+      `<button role="tab" aria-selected="${state.valueMode === k}" class="${state.valueMode === k ? 'on' : ''}" data-action="valueMode" data-val="${k}">${l}</button>`).join('')}</div>`,
+  });
+}
+
+function convCard(rows) {
+  const conv = rows.filter((r) => r.desfecho === 'convertido');
+  const perd = rows.filter((r) => r.desfecho === 'perdido');
+  const vc = sum(conv, (r) => r.valor), vp = sum(perd, (r) => r.valor);
+  const tot = vc + vp;
+  return kpi({
+    label: 'Ganho x perdido', icon: 'trend', value: tot ? pct(vc, tot) : '—',
+    note: 'do valor já decidido foi convertido',
+    tipHtml: `<b>Ganho (convertido):</b> ${money(vc, false)} (${conv.length})<br><b>Perdido:</b> ${money(vp, false)} (${perd.length})`,
+    extra: `<div class="ratio">${tot ? `<span style="flex:${vc || 0.0001};background:var(--s-ok)"></span><span style="flex:${vp || 0.0001};background:var(--s-late)"></span>` : ''}</div>
+      <div class="ratio-legend"><span><i style="background:var(--s-ok)"></i>Ganho <b>${money(vc)}</b></span><span><i style="background:var(--s-late)"></i>Perdido <b>${money(vp)}</b></span></div>`,
+  });
+}
+
+function pageGeral() {
+  const all = filterRows(state.rows);
+  const rows = hml(all);
+  const noPeriod = hml(filterRows(state.rows, { skipPeriod: true, skipSit: true }));
+  const hoje = noPeriod.filter((r) => r.start && +r.start === +today);
+  const semana = noPeriod.filter((r) => r.start && r.start >= addDays(today, -((today.getDay() + 6) % 7)) && r.start <= today);
+  const abertas = rows.filter((r) => r.aberta);
+  const pror = abertas.filter((r) => r.prorrog === 'aprovada');
+  const prorPend = abertas.filter((r) => r.prorrog === 'em_aprovacao');
+  const prox = rows.filter((r) => r.sit === 'proxima');
+  const venc = rows.filter((r) => r.sit === 'vencida');
+  const comRes = rows.filter((r) => r.result);
+  const aprov = comRes.filter((r) => r.result === 'aprovada');
+  const media = abertas.filter((r) => r.diasAndamento != null);
+  const tm = media.length ? Math.round(sum(media, (r) => r.diasAndamento) / media.length) : null;
+  const rowsNoProd = hml(filterRows(state.rows, { skipProd: true }));
+
+  return `
+  <div class="kpi-grid">
+    ${heroAbertas(rows)}
+    ${kpi({ label: 'Iniciando hoje', icon: 'calendarPlus', color: 'var(--s-done)', value: hoje.length, note: `Data de Início = hoje · <b>${semana.length}</b> nesta semana`, href: '#andamento' })}
+    ${kpi({ label: 'Em prorrogação', icon: 'rotate', color: 'var(--s-wait)', value: pror.length, note: prorPend.length ? `<b>${prorPend.length}</b> pedido${prorPend.length > 1 ? 's' : ''} aguardando aprovação` : 'prazo estendido para 45 dias', href: '#andamento' })}
+    ${kpi({ label: 'Próximas do vencimento', icon: 'clock', color: 'var(--s-warn)', value: prox.length, note: `até ${CFG.PROXIMO_DIAS} dias · ${money(sum(prox, (r) => r.valor))}`, href: '#andamento', sit: 'proxima' })}
+    ${kpi({ label: 'Vencidas', icon: 'alert', color: 'var(--s-late)', value: venc.length, note: `<b>${money(sum(venc, (r) => r.valor))}</b> em risco`, href: '#vencidas' })}
+  </div>
+  <div class="kpi-grid">
+    ${valueCard(rows)}
+    ${convCard(rows)}
+    ${kpi({ label: 'Aprovação pelo cliente', icon: 'percent', color: 'var(--s-ok)', value: pct(aprov.length, comRes.length), note: `${aprov.length} aprovadas de ${comRes.length} com resultado`, href: '#concluidas' })}
+    ${kpi({ label: 'Tempo médio em aberto', icon: 'timer', value: tm != null ? `${tm} dias` : '—', note: `prazo padrão de 30 dias · ${plural(media.length, 'homologação aberta', 'homologações abertas')}` })}
+  </div>
+  <div class="charts">
+    ${chartCard('Funil do processo', 'Da solicitação ao GC até a aprovação do cliente', funnel(all))}
+    ${chartCard('Precisa de atenção', 'Vencidas e mais perto do limite', attentionList(rows))}
+  </div>
+  <div class="charts even">
+    ${chartCard('Resultados por produto', 'Clique num produto para filtrar', chartProdutos(rowsNoProd))}
+    ${chartCard('Abertas por responsável', 'Situação das homologações abertas de cada GC', chartResponsaveis(abertas))}
+  </div>
+  ${table(rows, 'geral', 'Todas as homologações')}`;
+}
+
+function pageAndamento() {
+  const all = filterRows(state.rows);
+  const rows = hml(all).filter((r) => EM_ANDAMENTO.includes(r.sit));
+  const noPeriod = filterRows(state.rows, { skipPeriod: true, skipSit: true });
+  const gc = noPeriod.filter((r) => r.sit === 'aguardando_gc');
+  const semInicio = noPeriod.filter((r) => r.sit === 'aguardando_inicio');
+  const hoje = hml(noPeriod).filter((r) => r.start && +r.start === +today);
+  const pror = rows.filter((r) => r.prorrog === 'aprovada');
+  const prorPend = rows.filter((r) => r.prorrog === 'em_aprovacao');
+  const prox = rows.filter((r) => r.sit === 'proxima');
+  const tmL = rows.filter((r) => r.diasAndamento != null);
+  const tm = tmL.length ? Math.round(sum(tmL, (r) => r.diasAndamento) / tmL.length) : null;
+
+  // prazo restante em faixas
+  const withLimit = rows.filter((r) => r.diasRestantes != null);
+  const faixas = [
+    ['0 a 7 dias', (d) => d <= 7, 'var(--s-warn)'], ['8 a 15 dias', (d) => d > 7 && d <= 15, 'var(--s-warn)'],
+    ['16 a 22 dias', (d) => d > 15 && d <= 22, 'var(--s-ok)'], ['23 a 30 dias', (d) => d > 22 && d <= 30, 'var(--s-ok)'],
+    ['Mais de 30 (prorrogadas)', (d) => d > 30, 'var(--s-ok)'],
+  ];
+  const faixaItems = faixas.map(([l, fn, c]) => {
+    const rs = withLimit.filter((r) => fn(r.diasRestantes));
+    return { key: null, label: l, total: rs.length, segs: [{ v: rs.length, color: c, label: l }], tipExtra: `<div>${money(sum(rs, (r) => r.valor), false)}</div>` };
+  });
+  const semPrazo = rows.filter((r) => r.sit === 'sem_prazo').length;
+
+  const gcList = gc.length ? `<div class="alist">${gc.sort((a, b) => (b.diasNoGC ?? 0) - (a.diasNoGC ?? 0)).slice(0, 6).map((r) =>
+    `<button class="aitem" data-action="bitrix" data-val="${r.id}">
+      <span class="pill-ico" style="color:var(--s-wait);background:color-mix(in srgb, var(--s-wait) 14%, transparent)">${ic('userCheck')}</span>
+      <span style="min-width:0"><div class="t">${esc(r.title)}</div><div class="s">${esc(r.product)} · ${esc(r.resp)}${r.prio === 'alta' ? ' · <b style="color:var(--s-late)">Alta</b>' : ''}</div></span>
+      <span class="d">${r.diasNoGC != null ? plural(r.diasNoGC, 'dia', 'dias') : '—'}<small>aguardando</small></span></button>`).join('')}</div>`
+    : '<div class="empty">Nenhuma solicitação aguardando o GC.</div>';
+
+  return `
+  <div class="kpi-grid cols-3">
+    ${kpi({ label: 'Em andamento', icon: 'hourglass', color: 'var(--s-done)', value: rows.length, note: `<b>${money(sum(rows, (r) => r.valor))}</b> em negociação · ${semPrazo} aguardando prazo` })}
+    ${kpi({ label: 'Próximas do vencimento', icon: 'clock', color: 'var(--s-warn)', value: prox.length, note: `vencem em até ${CFG.PROXIMO_DIAS} dias` })}
+    ${kpi({ label: 'Em prorrogação', icon: 'rotate', color: 'var(--s-wait)', value: pror.length, note: prorPend.length ? `<b>${prorPend.length}</b> pedido${prorPend.length > 1 ? 's' : ''} aguardando aprovação` : 'Status da prorrogação = Aprovada' })}
+    ${kpi({ label: 'Iniciando hoje', icon: 'calendarPlus', color: 'var(--s-done)', value: hoje.length, note: `Data de Início = ${fmtD(today)}` })}
+    ${kpi({ label: 'Aguardando aprovação do GC', icon: 'userCheck', color: 'var(--s-wait)', value: gc.length, note: `${semInicio.length} aprovadas ainda sem data de início` })}
+    ${kpi({ label: 'Tempo médio em aberto', icon: 'timer', value: tm != null ? `${tm} dias` : '—', note: 'desde a Data de Início' })}
+  </div>
+  <div class="charts">
+    ${chartCard('Prazo restante', `Dias até a Data Limite${semPrazo ? ` · ${semPrazo} ainda sem prazo calculado` : ''}`, hbars(faixaItems))}
+    ${chartCard('Solicitações paradas no GC', 'Há mais tempo aguardando a decisão primeiro. Clique para abrir no Bitrix', gcList)}
+  </div>
+  ${table(rows, 'andamento', 'Homologações em andamento')}`;
+}
+
+function pageVencidas() {
+  const rows = hml(filterRows(state.rows)).filter((r) => r.sit === 'vencida');
+  const comAtraso = rows.filter((r) => r.atraso != null);
+  const atrasoMedio = comAtraso.length ? Math.round(sum(comAtraso, (r) => r.atraso) / comAtraso.length) : null;
+  const semRet = rows.filter((r) => r.result === 'sem_retorno');
+  const passouEnc = rows.filter((r) => r.enc && r.enc < today);
+  const faixas = [['1 a 7 dias', (d) => d <= 7], ['8 a 15 dias', (d) => d > 7 && d <= 15], ['16 a 30 dias', (d) => d > 15 && d <= 30], ['Mais de 30 dias', (d) => d > 30]];
+  const items = faixas.map(([l, fn]) => {
+    const rs = comAtraso.filter((r) => fn(r.atraso));
+    return { key: null, label: l, total: rs.length, segs: [{ v: rs.length, color: 'var(--s-late)', label: l }], tipExtra: `<div>${money(sum(rs, (r) => r.valor), false)}</div>` };
+  });
+  return `
+  <div class="kpi-grid">
+    ${kpi({ label: 'Vencidas', icon: 'alert', color: 'var(--s-late)', value: rows.length, note: 'passaram da Data Limite' })}
+    ${kpi({ label: 'Valor em risco', icon: 'coins', color: 'var(--s-late)', value: money(sum(rows, (r) => r.valor)), note: 'soma do Valor das vencidas' })}
+    ${kpi({ label: 'Atraso médio', icon: 'timer', value: atrasoMedio != null ? `${atrasoMedio} dias` : '—', note: 'desde a Data Limite' })}
+    ${kpi({ label: 'Passaram do encerramento', icon: 'calendarX', color: 'var(--s-late)', value: passouEnc.length, note: `${semRet.length} com resultado automático "Sem retorno"` })}
+  </div>
+  <div class="charts even">
+    ${chartCard('Tempo de atraso', 'Dias desde a Data Limite', hbars(items))}
+    ${chartCard('Vencidas por responsável', 'Clique para filtrar', chartResponsaveis(rows, ['vencida']))}
+  </div>
+  ${table(rows, 'vencidas', 'Homologações vencidas', 'O GC precisa registrar o resultado real até a data de encerramento.')}`;
+}
+
+function pageConcluidas() {
+  const all = filterRows(state.rows);
+  const rows = hml(all).filter((r) => r.sit === 'concluida');
+  const aprov = rows.filter((r) => r.result === 'aprovada');
+  const nao = rows.filter((r) => r.result === 'nao_aprovada');
+  const vc = sum(aprov, (r) => r.valor), vn = sum(nao, (r) => r.valor);
+  const reprovGC = all.filter((r) => r.sit === 'reprovada_gc');
+  const motivos = groupBy(reprovGC, (r) => (r.motivoRep || 'Sem motivo informado').toLowerCase(), (r) => r.motivoRep || 'Sem motivo informado');
+  const prox = groupBy(rows.filter((r) => r.proxAcao), (r) => r.proxAcao, (r) => r.proxAcao)
+    .map((g) => ({ key: null, label: g.label, total: g.rows.length, segs: [{ v: g.rows.length, color: 'var(--bar)', label: g.label }] }));
+  const rowsNoProd = hml(filterRows(state.rows, { skipProd: true })).filter((r) => r.sit === 'concluida');
+
+  return `
+  <div class="kpi-grid">
+    ${kpi({ label: 'Concluídas', icon: 'flag', color: 'var(--s-done)', value: rows.length, note: 'com resultado Aprovada ou Não aprovada' })}
+    ${kpi({ label: 'Aprovação pelo cliente', icon: 'percent', color: 'var(--s-ok)', value: pct(aprov.length, rows.length), note: `<b>${aprov.length}</b> aprovadas · <b>${nao.length}</b> não aprovadas` })}
+    ${kpi({ label: 'Valor aprovado', icon: 'coins', color: 'var(--s-ok)', value: money(vc), note: 'segue para proposta comercial' })}
+    ${kpi({ label: 'Valor não aprovado', icon: 'coins', color: 'var(--s-late)', value: money(vn), note: `${plural(nao.length, 'homologação não aprovada', 'homologações não aprovadas')} pelo cliente` })}
+  </div>
+  <div class="charts">
+    ${chartCard('Resultados por produto', 'Clique num produto para filtrar', chartProdutos(rowsNoProd))}
+    ${chartCard('Próxima ação comercial', 'Definida pelo fluxo depois do resultado', hbars(prox))}
+  </div>
+  <div class="charts even" style="grid-template-columns:1fr">
+    ${chartCard('Motivos de reprovação do GC', 'Solicitações que o GC reprovou antes de a homologação começar',
+      motivos.length ? `<div class="reasons">${motivos.slice(0, 8).map((g) => `<div class="reason"><span>${esc(g.label)}</span><span class="n">${g.rows.length}</span></div>`).join('')}</div>` : '<div class="empty">Nenhuma reprovação do GC com esses filtros.</div>')}
+  </div>
+  ${table(rows, 'concluidas', 'Homologações concluídas')}`;
+}
+
+function pageAjuda() {
+  const d = (t, x) => `<dt>${t}</dt><dd>${x}</dd>`;
+  return `<div class="help">
+    <article class="card"><h2>De onde vêm os dados</h2><dl>
+      ${d('Base', `Negócios do pipeline <b>Testes (121)</b> que pediram aprovação ao GC ou têm Data de Início. Uma homologação = um negócio com <code>Data de Início da Homologação</code> preenchida.`)}
+      ${d('Permissões', 'O painel lê o CRM com o seu usuário. Você só vê os negócios que já vê no Bitrix24.')}
+      ${d('Período', 'Filtra pela Data de Início. Para solicitações que ainda não começaram, usa a Data da decisão do GC ou a data em que o card entrou na etapa.')}
+      ${d('Valor', 'Campo Valor do negócio.')}
+      ${d('Atualização', 'Os dias e situações são calculados na hora em que o painel carrega, com a mesma regra dos campos “Dias restantes” e “Status do prazo”.')}
+    </dl></article>
+    <article class="card"><h2>Situações</h2><dl>
+      ${d('Em dia', `Mais de ${CFG.PROXIMO_DIAS} dias até a Data Limite.`)}
+      ${d('Próximo do vencimento', `De 0 a ${CFG.PROXIMO_DIAS} dias até a Data Limite.`)}
+      ${d('Vencida', 'Passou da Data Limite sem resultado, ou o fluxo gravou “Sem retorno/Vencida” no vencimento.')}
+      ${d('Aguardando prazo', 'Tem Data de Início, mas a Data Limite ainda não foi calculada.')}
+      ${d('Concluída', 'Resultado Aprovada ou Não aprovada.')}
+      ${d('Encerrada sem resultado', 'O negócio foi para Ganho/Perdido sem resultado registrado.')}
+    </dl></article>
+    <article class="card"><h2>Indicadores</h2><dl>
+      ${d('Iniciando hoje', 'Data de Início igual a hoje (ignora o filtro de período).')}
+      ${d('Em prorrogação', 'Abertas com Status da prorrogação = Aprovada. Os pedidos “Em aprovação” aparecem na nota.')}
+      ${d('Aprovação pelo cliente', 'Aprovadas ÷ todas com resultado registrado (inclui Sem retorno).')}
+      ${d('Tempo médio em aberto', 'Média de dias desde a Data de Início das homologações abertas.')}
+      ${d('Aguardando aprovação do GC', 'Status da Aprovação GC = Pendente, em etapa aberta.')}
+    </dl></article>
+    <article class="card"><h2>Ganho x perdido</h2><dl>
+      ${d('Ganho (convertido)', 'Resultado Aprovada, ou negócio Ganho.')}
+      ${d('Perdido', 'Resultado Não aprovada, negócio Perdido, reprovado pelo GC, ou “Sem retorno/Vencida” depois da data de encerramento.')}
+      ${d('Percentual', 'Valor ganho ÷ (ganho + perdido). Homologações ainda abertas não entram na conta.')}
+    </dl></article>
+  </div>`;
+}
+
+// ============================================================ shell (nav, filtros, header)
+function renderNav() {
+  const rows = hml(filterRows(state.rows, { skipSit: true }));
+  const n = { andamento: rows.filter((r) => EM_ANDAMENTO.includes(r.sit)).length, vencidas: rows.filter((r) => r.sit === 'vencida').length, concluidas: rows.filter((r) => r.sit === 'concluida').length };
+  const link = (k) => `<a href="#${k}" class="${state.page === k ? 'active' : ''}" ${state.page === k ? 'aria-current="page"' : ''}>${ic(PAGES[k].icon)}${PAGES[k].title}${n[k] != null && state.rows.length ? `<span class="badge-n${k === 'vencidas' && n[k] ? ' alert' : ''}">${n[k]}</span>` : ''}</a>`;
+  $('nav').innerHTML = `${['geral', 'andamento', 'vencidas', 'concluidas'].map(link).join('')}<div class="nav-label">Ajuda</div>${link('ajuda')}`;
+}
+
+function uniqOpts(fn) {
+  return [...new Map(state.rows.filter((r) => fn(r)[0]).map(fn)).entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1]), 'pt-BR'));
+}
+function selectField(label, key, opts, allLabel = 'Todos') {
+  return `<label class="field"><span>${label}</span><select class="control" data-filter="${key}">
+    <option value="">${allLabel}</option>${opts.map(([v, l]) => `<option value="${esc(v)}" ${state.f[key] === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+}
+
+function comboList() {
+  const counts = new Map();
+  hml(filterRows(state.rows, { skipProd: true })).forEach((r) => {
+    const c = counts.get(r.productKey) || { label: r.product, n: 0 }; c.n++; counts.set(r.productKey, c);
+  });
+  const q = state.combo.q.trim().toLowerCase();
+  const opts = [...counts.entries()].sort((a, b) => b[1].n - a[1].n || a[1].label.localeCompare(b[1].label, 'pt-BR'))
+    .filter(([, c]) => !q || c.label.toLowerCase().includes(q));
+  const all = `<button class="combo-opt${!state.f.prod ? ' sel' : ''}" data-action="pickProd" data-val="">Todos os produtos</button>`;
+  return all + (opts.length ? opts.map(([k, c]) => `<button class="combo-opt${state.f.prod === k ? ' sel' : ''}" data-action="pickProd" data-val="${esc(k)}"><span>${esc(c.label)}</span><span class="c">${c.n}</span></button>`).join('')
+    : '<div class="combo-empty">Nenhum produto encontrado.</div>');
+}
+
+function renderFilters() {
+  const prodLabel = state.f.prod ? (state.rows.find((r) => r.productKey === state.f.prod)?.product || 'Produto') : 'Todos';
+  const sitOpts = {
+    geral: ['em_dia', 'proxima', 'vencida', 'sem_prazo', 'concluida', 'encerrada'],
+    andamento: ['em_dia', 'proxima', 'sem_prazo'],
+  }[state.page];
+  const custom = state.f.period === 'custom'
+    ? `<div class="field"><span>De / até</span><div class="custom-range">
+        <input type="date" class="control" data-filter="de" value="${state.f.de}" aria-label="Data inicial">
+        <span class="sep">–</span>
+        <input type="date" class="control" data-filter="ate" value="${state.f.ate}" aria-label="Data final"></div></div>` : '';
+  $('filters').hidden = state.page === 'ajuda';
+  $('filters').innerHTML = `
+    <label class="field"><span>Período</span><select class="control" data-filter="period">
+      ${PERIODS.map(([v, l]) => `<option value="${v}" ${state.f.period === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    ${custom}
+    ${selectField('Empresa do grupo', 'emp', uniqOpts((r) => [r.emp, r.emp]), 'Todas')}
+    ${selectField('Responsável', 'resp', uniqOpts((r) => [r.respId, r.resp]))}
+    <div class="field combo" id="combo"><span>Produto</span>
+      <button class="control combo-btn" data-action="combo" aria-haspopup="listbox" aria-expanded="${state.combo.open}"><span class="val">${esc(prodLabel)}</span>${ic('chevDown')}</button>
+      ${state.combo.open ? `<div class="combo-panel"><div class="combo-search">${ic('search')}<input class="control" id="prodSearch" placeholder="Pesquisar produto" value="${esc(state.combo.q)}" autocomplete="off"></div><div class="combo-list" id="comboList">${comboList()}</div></div>` : ''}
+    </div>
+    ${selectField('Tipo', 'tipo', uniqOpts((r) => [r.tipo, r.tipo]))}
+    ${sitOpts ? selectField('Situação', 'sit', sitOpts.map((k) => [k, SIT[k].label]), 'Todas') : ''}
+    <label class="field grow"><span>Buscar</span><input type="search" class="control" data-filter="busca" placeholder="Negócio, empresa ou ID" value="${esc(state.f.busca)}"></label>
+    <button class="btn ghost" data-action="clear">Limpar filtros</button>`;
+}
+
+const RENDER = { geral: pageGeral, andamento: pageAndamento, vencidas: pageVencidas, concluidas: pageConcluidas, ajuda: pageAjuda };
+
+function render({ keepFilters = false } = {}) {
+  TIPS = [];
+  renderNav();
+  if (!keepFilters) renderFilters();
+  $('pageTitle').textContent = PAGES[state.page].title;
+  $('pageSub').textContent = state.page === 'ajuda' ? 'Regras usadas nos indicadores' : periodLabel();
+  if (!state.rows.length && !state.loadedAt) { $('page').innerHTML = '<div class="loading">Carregando dados do CRM…</div>'; return; }
+  $('page').innerHTML = RENDER[state.page]();
+  if (state.loadedAt) $('updated').textContent = `Atualizado às ${state.loadedAt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+  fit();
+}
+
+// ============================================================ ações
 function openDeal(id) {
   const path = `/crm/deal/details/${id}/`;
   if (!state.demo && typeof BX24 !== 'undefined') BX24.openPath(path);
-  else window.open(CFG.PORTAL + path, '_blank');
+  else window.open(CFG.PORTAL + path, '_blank', 'noopener');
 }
 
 function exportCsv() {
-  const rows = sortRows(applyFilters(state.rows));
+  const page = state.page === 'ajuda' ? 'geral' : state.page;
+  const all = hml(filterRows(state.rows));
+  const rows = sortRows({
+    geral: all, andamento: all.filter((r) => EM_ANDAMENTO.includes(r.sit)),
+    vencidas: all.filter((r) => r.sit === 'vencida'), concluidas: all.filter((r) => r.sit === 'concluida'),
+  }[page], page);
+  const cols = [
+    ['ID', (r) => r.id], ['Negócio', (r) => r.title], ['Empresa', (r) => r.company], ['Empresa do grupo', (r) => r.emp],
+    ['GC responsável', (r) => r.resp], ['Produto', (r) => r.product], ['Quantidade', (r) => r.qty], ['Tipo', (r) => r.tipo],
+    ['Prioridade', (r) => (r.prio ? PRIO[r.prio].label : '')], ['Motivo da homologação', (r) => r.motivo],
+    ['Data da decisão GC', (r) => fmtD(r.decisao)], ['Início', (r) => fmtD(r.start)], ['Data limite', (r) => fmtD(r.limit)],
+    ['Encerramento', (r) => fmtD(r.enc)], ['Dias p/ limite', (r) => r.diasRestantes], ['Situação', (r) => SIT[r.sit].label],
+    ['Prorrogação', (r) => r.prorrogLabel], ['Resultado', (r) => r.resultLabel], ['Próxima ação', (r) => r.proxAcao],
+    ['Devolução', (r) => r.recolh], ['Fase', (r) => r.stage], ['Valor', (r) => String(r.valor).replace('.', ',')],
+  ];
   const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const head = COLS.map((c) => cell(c.label)).join(';');
-  const body = rows.map((r) => COLS.map((c) => {
-    let v = c.val(r);
-    if (c.key === 'sit') v = SIT[r.sit].label;
-    if (v instanceof Date) v = fmtD(v);
-    return cell(v);
-  }).join(';')).join('\r\n');
-  const blob = new Blob(['﻿' + head + '\r\n' + body], { type: 'text/csv;charset=utf-8' });
+  const csv = [cols.map(([h]) => cell(h)).join(';'), ...rows.map((r) => cols.map(([, fn]) => cell(fn(r) === '—' ? '' : fn(r))).join(';'))].join('\r\n');
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `homologacoes-${isoD(today)}.csv`;
+  a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = `homologacoes-${page}-${isoD(today)}.csv`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-function showTip(e, html) {
-  const t = $('tooltip');
-  t.innerHTML = html; t.hidden = false;
-  const pad = 14, w = t.offsetWidth, h = t.offsetHeight;
-  let x = e.clientX + pad, y = e.clientY + pad;
-  if (x + w > innerWidth - 8) x = e.clientX - w - pad;
-  if (y + h > innerHeight - 8) y = e.clientY - h - pad;
-  t.style.left = `${x}px`; t.style.top = `${y}px`;
+function setTheme(t) {
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem('dashHml.theme', t); } catch (e) { /* sem storage */ }
+  $('btnTheme').innerHTML = ic(t === 'dark' ? 'sun' : 'moon');
 }
-function tipHtml(spec) {
-  const [kind, a, b] = spec.split(':');
-  if (kind === 'sit') return `<b>${SIT[a].label}</b><div>${b} homologaç${b === '1' ? 'ão' : 'ões'}</div>`;
-  const g = $('chartProd').__list?.[+a];
-  if (!g) return '';
-  return `<b>${esc(g.name)}</b> · ${g.total}` + RES_ORDER.filter((k) => g.by[k])
-    .map((k) => `<div class="row"><i style="background:${RES[k].color}"></i>${RES[k].label}: ${g.by[k]}</div>`).join('');
+
+function goPage() {
+  const p = (location.hash || '#geral').slice(1);
+  const page = PAGES[p] ? p : 'geral';
+  if (page !== state.page) {
+    state.page = page;
+    const allowed = { geral: true, andamento: ['em_dia', 'proxima', 'sem_prazo'] }[page];
+    if (!allowed || (Array.isArray(allowed) && !allowed.includes(state.f.sit))) state.f.sit = '';
+    state.open.clear();
+  }
+  render();
+  window.scrollTo(0, 0);
 }
 
 function bind() {
-  const map = { fDe: 'de', fAte: 'ate', fResp: 'resp', fProd: 'prod', fSit: 'sit', fTipo: 'tipo', fPipe: 'pipe', fBusca: 'busca' };
-  Object.entries(map).forEach(([id, k]) => $(id).addEventListener(id === 'fBusca' ? 'input' : 'change', (e) => { state.f[k] = e.target.value; render(); }));
-  $('btnLimpar').onclick = () => { Object.keys(state.f).forEach((k) => (state.f[k] = '')); Object.keys(map).forEach((id) => ($(id).value = '')); render(); };
-  $('btnReload').onclick = () => load();
-  $('btnCsv').onclick = exportCsv;
-
+  document.addEventListener('change', (e) => {
+    const k = e.target.dataset.filter;
+    if (!k) return;
+    state.f[k] = e.target.value;
+    if (k === 'period' && e.target.value === 'custom' && !state.f.de) { state.f.de = isoD(new Date(today.getFullYear(), today.getMonth(), 1)); state.f.ate = isoD(today); }
+    render();
+  });
+  document.addEventListener('input', (e) => {
+    if (e.target.dataset.filter === 'busca') { state.f.busca = e.target.value; render({ keepFilters: true }); }
+    if (e.target.id === 'prodSearch') { state.combo.q = e.target.value; $('comboList').innerHTML = comboList(); }
+  });
   document.addEventListener('click', (e) => {
-    const sitEl = e.target.closest('[data-sit]');
-    if (sitEl) { state.f.sit = state.f.sit === sitEl.dataset.sit ? '' : sitEl.dataset.sit; $('fSit').value = state.f.sit; return render(); }
-    const prodEl = e.target.closest('[data-prod]');
-    if (prodEl) { state.f.prod = state.f.prod === prodEl.dataset.prod ? '' : prodEl.dataset.prod; $('fProd').value = state.f.prod; return render(); }
-    const th = e.target.closest('th[data-sort]');
-    if (th) { const k = th.dataset.sort; state.sort = { key: k, dir: state.sort.key === k ? -state.sort.dir : 1 }; return renderTable(applyFilters(state.rows)); }
-    const open = e.target.closest('[data-open]');
-    if (open) { e.preventDefault(); openDeal(open.dataset.open); }
+    const sitLink = e.target.closest('[data-sitlink]');
+    if (sitLink) {
+      state.f.sit = sitLink.dataset.sitlink === 'vencida' ? '' : sitLink.dataset.sitlink;
+      if (sitLink.getAttribute('href') === `#${state.page}`) { e.preventDefault(); render(); return; }
+    }
+    const el = e.target.closest('[data-action]');
+    if (state.combo.open && !e.target.closest('#combo')) { state.combo.open = false; renderFilters(); }
+    if (!el) return;
+    const v = el.dataset.val;
+    switch (el.dataset.action) {
+      case 'combo': state.combo.open = !state.combo.open; state.combo.q = ''; renderFilters(); if (state.combo.open) $('prodSearch')?.focus(); break;
+      case 'pickProd': state.f.prod = v; state.combo.open = false; render(); break;
+      case 'prod': state.f.prod = state.f.prod === v ? '' : v; render(); break;
+      case 'resp': state.f.resp = state.f.resp === v ? '' : v; render(); break;
+      case 'more': state.limit[state.page] = (state.limit[state.page] || 25) + 25; render({ keepFilters: true }); break;
+      case 'valueMode': state.valueMode = v; render({ keepFilters: true }); break;
+      case 'sort': {
+        const cur = state.sort[state.page] || DEFAULT_SORT[state.page];
+        state.sort[state.page] = [v, cur[0] === v ? -cur[1] : 1];
+        render({ keepFilters: true }); break;
+      }
+      case 'toggle': if (e.target.closest('a,button')) break; state.open.has(v) ? state.open.delete(v) : state.open.add(v); render({ keepFilters: true }); break;
+      case 'open': {
+        state.open.add(v);
+        const pos = sortRows(hml(filterRows(state.rows)), 'geral').findIndex((r) => r.id === v);
+        if (pos >= (state.limit.geral || 25)) state.limit.geral = pos + 1;
+        render({ keepFilters: true });
+        document.querySelector(`tr.row[data-val="${v}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); break;
+      }
+      case 'bitrix': e.stopPropagation(); openDeal(v); break;
+      case 'clear':
+        state.f = { period: 'all', de: '', ate: '', emp: '', resp: '', prod: '', tipo: '', sit: '', busca: '' };
+        render(); break;
+      default: break;
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && state.combo.open) { state.combo.open = false; renderFilters(); }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('tr.row')) { e.preventDefault(); e.target.click(); }
   });
   document.addEventListener('mousemove', (e) => {
     const el = e.target.closest('[data-tip]');
-    if (el) showTip(e, tipHtml(el.dataset.tip)); else $('tooltip').hidden = true;
+    const t = $('tooltip');
+    if (!el || TIPS[+el.dataset.tip] == null) { t.hidden = true; return; }
+    t.innerHTML = TIPS[+el.dataset.tip]; t.hidden = false;
+    const pad = 14, w = t.offsetWidth, h = t.offsetHeight;
+    let x = e.clientX + pad, y = e.clientY + pad;
+    if (x + w > innerWidth - 8) x = e.clientX - w - pad;
+    if (y + h > innerHeight - 8) y = e.clientY - h - pad;
+    t.style.left = `${x}px`; t.style.top = `${y}px`;
   });
+  window.addEventListener('hashchange', goPage);
+  $('btnReload').onclick = () => load();
+  $('btnCsv').onclick = exportCsv;
+  $('btnTheme').onclick = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+  $('btnReload').innerHTML = `${ic('refresh')}Atualizar`;
+  $('btnCsv').innerHTML = `${ic('download')}Exportar`;
 }
 
 let fitTimer;
 function fit() {
   if (state.demo || typeof BX24 === 'undefined') return;
   clearTimeout(fitTimer);
-  fitTimer = setTimeout(() => { try { BX24.fitWindow(); } catch (e) { /* fora do Bitrix */ } }, 50);
+  fitTimer = setTimeout(() => { try { BX24.fitWindow(); } catch (e) { /* fora do Bitrix */ } }, 60);
 }
 
-// ---------------------------------------------------------------- início
 async function load() {
-  $('sub').textContent = 'Carregando dados do CRM…';
-  document.querySelector('.error')?.remove();
+  $('errorBox').innerHTML = '';
+  $('updated').textContent = 'Atualizando…';
   try {
-    state.rows = state.demo ? loadDemo() : await loadFromBitrix();
+    state.rows = state.demo ? DEMO.build(today, buildRow) : await loadFromBitrix();
     state.loadedAt = new Date();
-    buildFilterOptions();
     render();
   } catch (err) {
     console.error(err);
-    const box = document.createElement('div');
-    box.className = 'error';
-    box.textContent = `Não foi possível carregar os dados: ${err.message}`;
-    document.querySelector('.filters').before(box);
-    $('sub').textContent = 'Erro ao carregar.';
+    $('errorBox').innerHTML = `<div class="error">Não foi possível carregar os dados: ${esc(err.message)}</div>`;
+    $('updated').textContent = 'Erro ao carregar';
   }
 }
 
 function start() {
   bind();
+  setTheme(document.documentElement.dataset.theme || 'dark');
+  state.page = PAGES[(location.hash || '').slice(1)] ? location.hash.slice(1) : 'geral';
   const inFrame = window.top !== window;
   state.demo = params.has('demo') || !inFrame || typeof BX24 === 'undefined';
   $('demoBanner').hidden = !state.demo;
-  $('foot').textContent = `Regras: 1 homologação = 1 negócio com Data de Início preenchida. Próxima do vencimento = até ${CFG.PROXIMO_DIAS} dias da Data Limite. ` +
-    'Vencida = passou da Data Limite sem resultado, ou resultado "Sem retorno/Vencida". Os dados respeitam as permissões de quem abriu o painel.';
+  $('foot').textContent = 'Fonte: negócios do pipeline Testes (121) no Bitrix24, lidos com as permissões de quem abriu o painel. Regras em "Como calculamos".';
+  render();
   if (state.demo) return load();
   BX24.init(() => load());
 }

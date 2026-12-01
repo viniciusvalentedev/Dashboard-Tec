@@ -1,70 +1,54 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Homologações e envio de amostras</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
+  <script>
+    try { const t = localStorage.getItem('dashHml.theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
 </head>
 <body>
-  <div class="app viz-root">
-    <header class="top">
-      <div>
-        <h1>Homologações e envio de amostras</h1>
-        <p class="sub" id="sub">Carregando dados do CRM…</p>
+  <div class="shell">
+    <aside class="side">
+      <div class="side-inner">
+        <div class="brand">
+          <div class="brand-name">TECHUB</div>
+          <div class="brand-sub">Homologações</div>
+        </div>
+        <nav class="nav" id="nav" aria-label="Páginas"></nav>
       </div>
-      <div class="top-actions">
-        <button class="btn" id="btnReload" title="Buscar os dados de novo no CRM">Atualizar</button>
-        <button class="btn" id="btnCsv" title="Baixar a lista filtrada em CSV (abre no Excel)">Exportar CSV</button>
+    </aside>
+
+    <main class="main">
+      <header class="top">
+        <div>
+          <h1 id="pageTitle">Visão geral</h1>
+          <p class="top-sub" id="pageSub">Carregando…</p>
+        </div>
+        <div class="top-actions">
+          <span class="updated" id="updated"></span>
+          <button class="icon-btn" id="btnTheme" aria-label="Alternar tema claro/escuro" title="Alternar tema"></button>
+          <button class="btn" id="btnCsv" title="Baixar a lista desta página em CSV"></button>
+          <button class="btn" id="btnReload" title="Buscar os dados de novo no CRM"></button>
+        </div>
+      </header>
+
+      <div class="demo-banner" id="demoBanner" hidden>
+        Modo demonstração: dados fictícios. Dentro do Bitrix24 o painel lê os negócios reais do pipeline Testes.
       </div>
-    </header>
+      <div id="errorBox"></div>
 
-    <div class="demo-banner" id="demoBanner" hidden>
-      Modo demonstração: dados fictícios. Dentro do Bitrix24 o painel lê os negócios reais.
-    </div>
+      <section class="filters" id="filters" aria-label="Filtros"></section>
 
-    <section class="filters" aria-label="Filtros">
-      <label>Início de<input type="date" id="fDe"></label>
-      <label>até<input type="date" id="fAte"></label>
-      <label>Responsável<select id="fResp"></select></label>
-      <label>Produto<select id="fProd"></select></label>
-      <label>Situação<select id="fSit"></select></label>
-      <label>Tipo<select id="fTipo"></select></label>
-      <label>Pipeline<select id="fPipe"></select></label>
-      <label class="grow">Buscar<input type="search" id="fBusca" placeholder="Negócio, empresa ou ID"></label>
-      <button class="btn link" id="btnLimpar">Limpar filtros</button>
-    </section>
+      <div id="page" class="page"></div>
 
-    <section class="kpis" id="kpis" aria-label="Indicadores"></section>
-
-    <section class="charts">
-      <article class="card">
-        <h2>Situação das homologações</h2>
-        <p class="hint">Clique numa barra para filtrar.</p>
-        <div id="chartSit"></div>
-      </article>
-      <article class="card">
-        <h2>Resultados por produto</h2>
-        <p class="hint">Produtos com mais homologações. Clique para filtrar.</p>
-        <div class="legend" id="legendProd"></div>
-        <div id="chartProd"></div>
-      </article>
-    </section>
-
-    <section class="card table-card">
-      <div class="table-head">
-        <h2>Homologações <span class="count" id="count"></span></h2>
-        <p class="hint">Clique na linha para abrir o negócio. Clique no título da coluna para ordenar.</p>
-      </div>
-      <div class="table-wrap">
-        <table id="tabela">
-          <thead><tr id="thead"></tr></thead>
-          <tbody id="tbody"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <footer class="foot" id="foot"></footer>
+      <footer class="foot" id="foot"></footer>
+    </main>
   </div>
 
   <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
