@@ -74,7 +74,8 @@ svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none;
 .side { background: var(--side); border-right: 1px solid var(--border); }
 .side-inner { position: sticky; top: 0; padding: 22px 12px; }
 .brand { padding: 0 10px 22px; }
-.brand-name { line-height: 0; }
+.brand-name { color: var(--text); font-size: 20px; font-weight: 700; letter-spacing: -.01em; line-height: 1.1; }
+.brand-name.has-logo { line-height: 0; }
 .brand-name img { height: 22px; width: auto; max-width: 100%; display: block; }
 .brand-name .logo-light { display: none; }
 :root[data-theme="light"] .brand-name .logo-dark { display: none; }

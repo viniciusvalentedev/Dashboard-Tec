@@ -9,7 +9,7 @@ window.DEMO = {
 
     const ctx = {
       enums: {
-        empGrupo: { 6099: 'TECNOSET', 18733: 'GRUPO TECNOSET', 31367: 'TECHUB', 6103: 'TR SERVICE' },
+        empGrupo: { 6099: 'TECNOSET', 18733: 'GRUPO TECNOSET', 6103: 'TR SERVICE' },
         tipo: { 34221: 'Rótulos / Etiquetas', 34223: 'Produtos' },
         gc: { 31508: 'Pendente', 31510: 'Aprovado', 31512: 'Reprovado' },
         prorrog: { 34239: 'Em aprovação', 34241: 'Aprovada', 34243: 'Recusada' },
@@ -44,7 +44,7 @@ window.DEMO = {
         ID: id += 2, TITLE: `${pick(['Homologação', 'Envio de amostras', 'Teste'])} - ${prod}`,
         COMPANY_ID: String(1 + Math.floor(rnd() * 7)), ASSIGNED_BY_ID: String(11 + Math.floor(rnd() * 5)),
         OPPORTUNITY: (unit * qty * (8 + rnd() * 30)).toFixed(2),
-        UF_CRM_1584388140: pick(['6099', '18733', '18733', '31367', '6103']),
+        UF_CRM_1584388140: pick(['6099', '18733', '18733', '6103']),
         UF_CRM_1782505925157: prod, UF_CRM_1782505975806: String(qty), UF_CRM_1795785858: String(tipo),
         UF_CRM_1782506036625: pick(['31503', '31505', '31505', '31505', '31507']),
         UF_CRM_1770814108963: pick(motivos), UF_CRM_1770814237257: 'Cliente estratégico na região, potencial de compra recorrente.',

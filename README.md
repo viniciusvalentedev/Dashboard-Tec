@@ -37,7 +37,7 @@ A URL do ngrok muda a cada execução, então atualize os dois caminhos no app l
 
 O app é 100% estático. Dá pra zipar a pasta `public/` e subir como **aplicativo local estático**: o próprio Bitrix hospeda, e não precisa de ngrok, Vercel nem servidor.
 
-## Regras de cálculo (validar com a TecHub)
+## Regras de cálculo (validar com o cliente)
 
 | Item | Regra |
 |---|---|

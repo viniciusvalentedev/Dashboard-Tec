@@ -1105,6 +1105,16 @@ async function load() {
   }
 }
 
+// Logo do cliente: só é carregado dentro do Bitrix24 (fora dele, no demo, a página nem pede as imagens).
+function showBrandLogo() {
+  const el = $('brandName');
+  el.setAttribute('aria-label', 'TecHub');
+  el.classList.add('has-logo');
+  el.innerHTML =
+    '<img class="logo-dark" src="logo-techub.png" alt="TecHub" width="278" height="48">' +
+    '<img class="logo-light" src="logo-techub-light.png" alt="" aria-hidden="true" width="278" height="48">';
+}
+
 function start() {
   bind();
   setTheme(document.documentElement.dataset.theme || 'dark');
@@ -1112,6 +1122,7 @@ function start() {
   const inFrame = window.top !== window;
   state.demo = params.has('demo') || !inFrame || typeof BX24 === 'undefined';
   $('demoBanner').hidden = !state.demo;
+  if (!state.demo) showBrandLogo();   // no modo demonstração fica só o texto neutro do HTML
   $('foot').textContent = 'Fonte: negócios do pipeline Testes (121) no Bitrix24, lidos com as permissões de quem abriu o painel. Regras em "Como calculamos".';
   render();
   if (state.demo) return load();
