@@ -67,6 +67,7 @@ const ICONS = {
   calendarX: '<path d="M8 2v4M16 2v4"/><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M3 10h18M10 14l4 4M14 14l-4 4"/>',
   layers: '<path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5M3 17l9 5 9-5"/>',
   chevLeft: '<path d="m15 18-6-6 6-6"/>',
+  sliders: '<path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/>',
   rotate: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
 };
 const ic = (name, extra = '') => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true" ${extra}>${ICONS[name] || ''}</svg>`;
@@ -127,6 +128,7 @@ const state = {
   tsit: {},                                // status escolhido nas opções da tabela ('' = todos)
 
   open: new Set(),
+  filtersOpen: false,
   combo: { open: false, q: '' },
 };
 
@@ -329,16 +331,40 @@ const hml = (rows) => rows.filter((r) => r.isHml);
 
 // ============================================================ componentes
 let TIPS = [];
+let tipEl = null;
+const hideTip = () => { const t = $('tooltip'); if (t) t.hidden = true; tipEl = null; };
 const tip = (html) => { TIPS.push(html); return `data-tip="${TIPS.length - 1}"`; };
 
-function kpi({ label, icon, color, value, sub = '', note = '', href, sit, tipHtml, extra = '', cls = '', valueCls = '' }) {
+// conteúdo padrão dos tooltips: cabeçalho, número de destaque, barra, linhas chave/valor e a regra
+// head: texto ou [texto, valor à direita]; rows: [rótulo, valor, cor?]
+function tipCard({ head, color, big, bigSub = '', bar, barColor, rows = [], rule = '' }) {
+  const [h, hv] = Array.isArray(head) ? head : [head, null];
+  return `<div class="tt">
+    ${h ? `<div class="tt-head">${color ? `<i style="background:${color}"></i>` : ''}<span>${h}</span>${hv != null ? `<b>${hv}</b>` : ''}</div>` : ''}
+    ${big != null ? `<div class="tt-big${String(big).includes('R$') ? ' stack' : ''}">${big}${bigSub ? `<span>${bigSub}</span>` : ''}</div>` : ''}
+    ${bar != null ? `<div class="tt-bar">${Array.isArray(bar)
+      ? bar.filter(([v]) => v > 0).map(([v, c]) => `<span style="flex:${v};background:${c}"></span>`).join('')
+      : `<span style="width:${Math.max(0, Math.min(100, bar))}%;background:${barColor || color || 'var(--bar)'}"></span>`}</div>` : ''}
+    ${rows.length ? `<div class="tt-rows">${rows.map(([k, v, c]) => `<div class="tt-row"><span>${c ? `<i style="background:${c}"></i>` : ''}${k}</span><b>${v}</b></div>`).join('')}</div>` : ''}
+    ${rule ? `<div class="tt-rule">${rule}</div>` : ''}
+  </div>`;
+}
+const share = (n, total) => (total ? Math.round((n / total) * 100) : 0);
+// barra fina de proporção no rodapé do card (o próprio percentual em forma visual)
+const meter = (parts) => `<div class="meter" aria-hidden="true">${parts.filter(([v]) => v > 0).map(([v, c]) => `<span style="flex:${v};background:${c}"></span>`).join('')}</div>`;
+
+// card de KPI: só rótulo, número e (opcional) o valor em R$. O resto mora no tooltip.
+function kpi({ label, icon, color, value, money: m, href, sit, tipHtml, extra = '', cls = '', valueCls = '' }) {
   const mark = icon ? `<span style="color:${color || 'var(--text-2)'};display:inline-flex">${ic(icon)}</span>` : '';
-  const inner = `<div class="k-label">${mark}${esc(label)}</div><div class="k-value ${valueCls}">${value}</div>${sub}${note ? `<div class="k-note">${note}</div>` : ''}${extra}`;
-  const t = tipHtml ? tip(tipHtml) : '';
+  const inner = `<div class="k-label">${mark}<span>${esc(label)}</span></div><div class="k-value ${valueCls}">${value}</div>${m != null ? `<div class="k-money">${m}</div>` : ''}${extra}`;
+  const t = tipHtml ? `${tip(tipHtml)} data-tipa` : '';
   return href
     ? `<a class="card kpi ${cls}" href="${href}" ${sit ? `data-sitlink="${sit}"` : ''} ${t}>${inner}<span class="go">${ic('arrowRight')}</span></a>`
-    : `<div class="card kpi ${cls}" ${t}>${inner}</div>`;
+    : `<div class="card kpi ${cls}" ${t} ${t ? 'tabindex="0"' : ''}>${inner}</div>`;
 }
+
+// ícone ⓘ que guarda a explicação (antes era subtítulo fixo)
+const info = (html) => (html ? `<span class="info" ${tip(`<div class="tt"><div class="tt-rule plain">${html}</div></div>`)} data-tipa tabindex="0" aria-label="Sobre este bloco">${ic('help')}</span>` : '');
 
 function badge(sitKey) {
   const s = SIT[sitKey];
@@ -346,7 +372,7 @@ function badge(sitKey) {
 }
 
 function chartCard(title, sub, body, extraHead = '') {
-  return `<article class="card"><div class="card-head"><div><h2>${title}</h2>${sub ? `<p>${sub}</p>` : ''}</div>${extraHead}</div>${body}</article>`;
+  return `<article class="card"><div class="card-head"><h2>${title}${info(sub)}</h2>${extraHead}</div>${body}</article>`;
 }
 
 // barras horizontais (empilhadas ou simples)
@@ -357,8 +383,13 @@ function hbars(items, { action } = {}) {
     const tag = action && it.key != null ? 'button' : 'div';
     const attrs = tag === 'button' ? `data-action="${action}" data-val="${esc(it.key)}"` : '';
     const segs = it.segs.filter((s) => s.v > 0);
-    const t = tip(`<b>${esc(it.label)}</b> · ${it.total}` + (segs.length > 1 || it.tipAll
-      ? segs.map((s) => `<div class="row"><i style="background:${s.color}"></i>${esc(s.label)}: ${s.v}${s.extra || ''}</div>`).join('') : (it.tipExtra || '')));
+    const t = tip(tipCard({
+      head: [esc(it.label), it.total],
+      rows: [
+        ...(segs.length > 1 || it.tipAll ? segs.map((s) => [esc(s.label), s.v, s.color]) : []),
+        ...(it.tipRows || []),
+      ],
+    }));
     return `<${tag} class="hbar${it.on ? ' on' : ''}" ${attrs} ${t}>
       <span class="name" title="${esc(it.label)}">${it.icon || ''}${esc(it.label)}</span>
       <span class="track" style="width:${(it.total / max) * 100}%">${segs.map((s) => `<span style="flex:${s.v};background:${s.color}"></span>`).join('')}</span>
@@ -393,6 +424,7 @@ function chartProdutos(rows) {
   const items = groups.map((g) => ({
     key: g.key, label: g.label, total: g.rows.length, on: state.f.prod && state.f.prod === g.key, tipAll: true,
     segs: RES_ORDER.map((k) => ({ v: g.rows.filter((r) => r.resKey === k).length, color: RES[k].color, label: RES[k].label })),
+    tipRows: [['Valor', money(sumMoney(g.rows))]],
   }));
   return legend(used, RES) + hbars(items, { action: 'prod' });
 }
@@ -404,6 +436,7 @@ function chartResponsaveis(rows, keys = ['vencida', 'proxima', 'em_dia', 'sem_pr
   const items = groups.map((g) => ({
     key: g.key, label: g.label, total: g.rows.length, on: state.f.resp && state.f.resp === g.key, tipAll: true,
     segs: keys.map((k) => ({ v: g.rows.filter((r) => r.sit === k).length, color: SIT[k].color, label: SIT[k].label })),
+    tipRows: [['Valor', money(sumMoney(g.rows))]],
   }));
   return legend(used, SIT) + hbars(items, { action: 'resp' });
 }
@@ -423,14 +456,15 @@ function funnel(all) {
   let html = '<div class="funnel">';
   steps.forEach(([label, rs], i) => {
     const prevN = i > 0 ? steps[i - 1][1].length : 0;
-    const conv = i === 0 ? '<small>início do processo</small>' : prevN ? `<small>${pct(rs.length, prevN)} da etapa anterior</small>` : '';
-    html += `<div class="f-row" ${tip(`<b>${label}</b><div>${plural(rs.length, 'negócio', 'negócios')} · ${money(sumMoney(rs))}</div>`)}>
-      <span class="f-name">${label}${conv}</span>
+    const rows = [['Valor', money(sumMoney(rs))]];
+    if (i > 0) rows.unshift(['Da etapa anterior', pct(rs.length, prevN)]);
+    if (i === 0) rows.push(['Reprovadas pelo GC', reprov, SIT.reprovada_gc.color], ['Aguardando o GC', pend, SIT.aguardando_gc.color]);
+    html += `<div class="f-row" ${tip(tipCard({ head: [label, rs.length], rows }))}>
+      <span class="f-name">${label}</span>
       <span class="f-track"><span class="f-bar" style="width:${(rs.length / max) * 100}%;opacity:${1 - i * 0.12}"></span></span>
       <span class="f-v">${rs.length}</span></div>`;
   });
-  html += `</div><div class="f-note"><b>${reprov}</b> reprovadas pelo GC · <b>${pend}</b> aguardando a decisão do GC</div>`;
-  return html;
+  return `${html}</div>`;
 }
 
 // lista "precisa de atenção"
@@ -604,7 +638,7 @@ function table(rows, page, title, hint = 'Clique na linha para ver os detalhes d
 
   const valorSel = sel ? ` · ${money(sumMoney(ordered))}` : '';
   return `<section class="card table-card" id="tabela">
-    <div class="table-top"><h2>${title}<span class="c">${ordered.length}${valorSel}</span></h2>${tabs ? '' : `<p>${hint}</p>`}</div>
+    <div class="table-top"><h2>${title}<span class="c">${ordered.length}${valorSel}</span>${info(hint)}</h2></div>
     ${tabs ? `<div class="table-tools">${tabs}</div>` : ''}
     <div class="table-wrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>
     ${ordered.length ? pager(ordered.length, cur, pages) : ''}</section>`;
@@ -615,36 +649,40 @@ function table(rows, page, title, hint = 'Clique na linha para ver os detalhes d
 function statusRow(rows) {
   const ab = rows.filter((r) => r.aberta);
   const by = (k) => ab.filter((r) => r.sit === k);
-  const semPrazo = by('sem_prazo');
   const keys = ['em_dia', 'proxima', 'vencida', 'sem_prazo'];
-  const share = (n) => (ab.length ? `${pct(n, ab.length)} das abertas` : 'nenhuma aberta');
-  const stack = `<div class="stack" role="img" aria-label="Abertas por situação: ${keys.map((k) => `${SIT[k].label} ${by(k).length}`).join(', ')}">${
-    keys.map((k) => [k, by(k)]).filter(([, rs]) => rs.length).map(([k, rs]) =>
-      `<span style="flex:${rs.length};background:${SIT[k].color}" ${tip(`<b>${SIT[k].label}</b><div>${rs.length} de ${ab.length} (${pct(rs.length, ab.length)})</div><div>${money(sumMoney(rs))}</div>`)}></span>`).join('')
-    || '<span style="flex:1;background:var(--card-2)"></span>'}</div>`;
 
-  const abertas = `<div class="card kpi main">
-    <div class="k-label"><span style="color:var(--text-2);display:inline-flex">${ic('hourglass')}</span>Homologações abertas</div>
-    <div class="k-value">${ab.length}</div>
-    <div class="k-money">${money(sumMoney(ab))}<span> em negociação</span></div>
-    ${stack}
-    <div class="k-note">${semPrazo.length ? `<a href="#andamento" data-sitlink="sem_prazo"><b>${semPrazo.length}</b> aguardando prazo</a> (sem Data Limite)` : 'Todas com Data Limite calculada'}</div>
-  </div>`;
+  // abertas: o tooltip mostra a divisão por situação (o que antes era a barra colorida)
+  const abertas = kpi({
+    label: 'Homologações abertas', icon: 'hourglass', value: ab.length, cls: 'main',
+    money: money(sumMoney(ab)),
+    tipHtml: tipCard({
+      head: 'Homologações abertas', big: money(sumMoney(ab)), bigSub: 'em negociação',
+      bar: keys.map((k) => [by(k).length, SIT[k].color]),
+      rows: keys.filter((k) => k !== 'sem_prazo' || by(k).length).map((k) => [SIT[k].label, by(k).length, SIT[k].color]),
+      rule: by('sem_prazo').length ? 'Aguardando prazo = tem Data de Início, mas ainda sem Data Limite.' : '',
+    }),
+  });
 
-  const tile = (k, label, href, rule, moneySuffix = '') => {
+  const tile = (k, label, href, rule, moneyNote) => {
     const rs = by(k);
+    const s = share(rs.length, ab.length);
     return kpi({
       label, icon: SIT[k].icon, color: SIT[k].color, value: rs.length, cls: 'main', href, sit: k === 'vencida' ? null : k,
-      sub: `<div class="k-money">${money(sumMoney(rs))}${moneySuffix ? `<span> ${moneySuffix}</span>` : ''}</div>`,
-      note: `<b>${share(rs.length)}</b> · ${rule}`,
+      money: money(sumMoney(rs)),
+      tipHtml: tipCard({
+        head: label, color: SIT[k].color,
+        big: ab.length ? `${s}%` : '—', bigSub: 'das abertas', bar: s,
+        rows: moneyNote ? [[moneyNote, money(sumMoney(rs))]] : [],
+        rule,
+      }),
     });
   };
-  return `<div class="kpi-section">Situação das homologações abertas</div>
+  return `<div class="kpi-section">Abertas agora</div>
   <div class="kpi-grid">
     ${abertas}
-    ${tile('em_dia', 'Em dia', '#andamento', `faltam mais de ${CFG.PROXIMO_DIAS} dias`)}
-    ${tile('proxima', 'Próximas do vencimento', '#andamento', `vencem em até ${CFG.PROXIMO_DIAS} dias`)}
-    ${tile('vencida', 'Vencidas', '#vencidas', 'passaram da Data Limite', 'em risco')}
+    ${tile('em_dia', 'Em dia', '#andamento', `Faltam mais de ${CFG.PROXIMO_DIAS} dias para a Data Limite.`)}
+    ${tile('proxima', 'Próximas do vencimento', '#andamento', `Vencem em até ${CFG.PROXIMO_DIAS} dias.`)}
+    ${tile('vencida', 'Vencidas', '#vencidas', 'Passaram da Data Limite sem resultado.', 'Valor em risco')}
   </div>`;
 }
 
@@ -659,8 +697,11 @@ function valueCard(rows) {
   const v = sumMoney(pick);
   return kpi({
     label: 'Valor das homologações', icon: 'coins', value: money(v), valueCls: 'money',
-    note: `${plural(pick.length, 'negócio', 'negócios')}${pick.length ? ` · média ${money(v / pick.length)}` : ''}`,
-    tipHtml: `<b>${money(v)}</b><div>Soma do campo Valor dos negócios</div>`,
+    tipHtml: tipCard({
+      head: `Valor · ${modes[state.valueMode]}`, big: money(v),
+      rows: [['Negócios', pick.length], ...(pick.length ? [['Média por negócio', money(v / pick.length)]] : [])],
+      rule: 'Soma do campo Valor dos negócios.',
+    }),
     extra: `<div class="seg" role="tablist">${Object.entries(modes).map(([k, l]) =>
       `<button role="tab" aria-selected="${state.valueMode === k}" class="${state.valueMode === k ? 'on' : ''}" data-action="valueMode" data-val="${k}">${l}</button>`).join('')}</div>`,
   });
@@ -673,10 +714,13 @@ function convCard(rows) {
   const tot = vc + vp;
   return kpi({
     label: 'Ganho x perdido', icon: 'trend', value: tot ? pct(vc, tot) : '—',
-    note: 'do valor já decidido foi convertido',
-    tipHtml: `<b>Ganho (convertido):</b> ${money(vc)} (${conv.length})<br><b>Perdido:</b> ${money(vp)} (${perd.length})`,
-    extra: `<div class="ratio">${tot ? `<span style="flex:${vc || 0.0001};background:var(--s-ok)"></span><span style="flex:${vp || 0.0001};background:var(--s-late)"></span>` : ''}</div>
-      <div class="ratio-legend"><span><i style="background:var(--s-ok)"></i>Ganho <b>${money(vc)}</b></span><span><i style="background:var(--s-late)"></i>Perdido <b>${money(vp)}</b></span></div>`,
+    extra: tot ? meter([[vc, 'var(--s-ok)'], [vp, 'var(--s-late)']]) : '',
+    tipHtml: tipCard({
+      head: 'Ganho x perdido', big: tot ? pct(vc, tot) : '—', bigSub: 'do valor decidido foi ganho',
+      bar: [[vc, 'var(--s-ok)'], [vp, 'var(--s-late)']],
+      rows: [[`Ganho (${conv.length})`, money(vc), 'var(--s-ok)'], [`Perdido (${perd.length})`, money(vp), 'var(--s-late)']],
+      rule: 'Homologações ainda abertas não entram na conta.',
+    }),
   });
 }
 
@@ -698,20 +742,28 @@ function pageGeral() {
   const tm = media.length ? Math.round(sum(media, (r) => r.diasAndamento) / media.length) : null;
   const rowsNoProd = hml(filterRows(state.rows, { skipProd: true }));
 
+  const gcMax = gc.length ? Math.max(...gc.map((r) => r.diasNoGC ?? 0)) : null;
   return `
   ${statusRow(rows)}
   <div class="kpi-section">Acompanhamento</div>
   <div class="kpi-grid compact">
-    ${kpi({ label: 'Iniciando hoje', icon: 'calendarPlus', color: 'var(--s-done)', value: hoje.length, note: `Data de Início = hoje · <b>${semana.length}</b> nesta semana`, href: '#andamento' })}
-    ${kpi({ label: 'Em prorrogação', icon: 'rotate', color: 'var(--s-wait)', value: pror.length, note: prorPend.length ? `<b>${prorPend.length}</b> pedido${prorPend.length > 1 ? 's' : ''} aguardando aprovação` : 'prazo estendido para 45 dias', href: '#andamento' })}
-    ${kpi({ label: 'Aguardando aprovação do GC', icon: 'userCheck', color: 'var(--s-wait)', value: gc.length, note: `${gc.length ? `há <b>${Math.max(...gc.map((r) => r.diasNoGC ?? 0))}</b> dias a mais antiga · ` : ''}${semInicio.length} aprovada${semInicio.length === 1 ? '' : 's'} sem início`, href: '#andamento' })}
-    ${kpi({ label: 'Tempo médio em aberto', icon: 'timer', value: tm != null ? `${tm} dias` : '—', note: `prazo padrão de 30 dias · ${plural(media.length, 'aberta', 'abertas')}` })}
+    ${kpi({ label: 'Iniciando hoje', icon: 'calendarPlus', color: 'var(--s-done)', value: hoje.length, href: '#andamento',
+      tipHtml: tipCard({ head: 'Iniciando hoje', rows: [['Hoje', hoje.length], ['Nesta semana', semana.length]], rule: 'Data de Início = hoje. Não segue o filtro de período.' }) })}
+    ${kpi({ label: 'Em prorrogação', icon: 'rotate', color: 'var(--s-wait)', value: pror.length, href: '#andamento',
+      tipHtml: tipCard({ head: 'Em prorrogação', rows: [['Prorrogação aprovada', pror.length], ['Pedidos aguardando aprovação', prorPend.length]], rule: 'Prazo estendido para 45 dias.' }) })}
+    ${kpi({ label: 'Aguardando aprovação do GC', icon: 'userCheck', color: 'var(--s-wait)', value: gc.length, href: '#andamento',
+      tipHtml: tipCard({ head: 'Aguardando o GC', rows: [...(gcMax != null ? [['Mais antiga', plural(gcMax, 'dia', 'dias')]] : []), ['Aprovadas sem data de início', semInicio.length]], rule: 'Status da Aprovação GC = Pendente.' }) })}
+    ${kpi({ label: 'Tempo médio em aberto', icon: 'timer', value: tm != null ? `${tm} dias` : '—',
+      tipHtml: tipCard({ head: 'Tempo médio em aberto', rows: [['Prazo padrão', '30 dias'], ['Abertas consideradas', media.length]], rule: 'Média de dias desde a Data de Início.' }) })}
   </div>
   <div class="kpi-section">Resultado comercial</div>
   <div class="kpi-grid cols-3">
     ${valueCard(rows)}
     ${convCard(rows)}
-    ${kpi({ label: 'Aprovação pelo cliente', icon: 'percent', color: 'var(--s-ok)', value: pct(aprov.length, comRes.length), note: `${aprov.length} aprovadas de ${comRes.length} com resultado`, href: '#concluidas' })}
+    ${kpi({ label: 'Aprovação pelo cliente', icon: 'percent', color: 'var(--s-ok)', value: pct(aprov.length, comRes.length), href: '#concluidas',
+      extra: comRes.length ? meter([[aprov.length, 'var(--s-ok)'], [comRes.length - aprov.length, 'color-mix(in srgb, var(--text-3) 30%, transparent)']]) : '',
+      tipHtml: tipCard({ head: 'Aprovação pelo cliente', bar: share(aprov.length, comRes.length), color: 'var(--s-ok)',
+        rows: [['Aprovadas', aprov.length, 'var(--s-ok)'], ['Com resultado registrado', comRes.length]], rule: 'Aprovadas ÷ todas com resultado (inclui Sem retorno).' }) })}
   </div>
   <div class="charts">
     ${chartCard('Funil do processo', 'Da solicitação ao GC até a aprovação do cliente', funnel(all))}
@@ -746,7 +798,7 @@ function pageAndamento() {
   ];
   const faixaItems = faixas.map(([l, fn, c]) => {
     const rs = withLimit.filter((r) => fn(r.diasRestantes));
-    return { key: null, label: l, total: rs.length, segs: [{ v: rs.length, color: c, label: l }], tipExtra: `<div>${money(sumMoney(rs))}</div>` };
+    return { key: null, label: l, total: rs.length, segs: [{ v: rs.length, color: c, label: l }], tipRows: [['Valor', money(sumMoney(rs))]] };
   });
   const semPrazo = rows.filter((r) => r.sit === 'sem_prazo').length;
 
@@ -757,17 +809,26 @@ function pageAndamento() {
       <span class="d">${r.diasNoGC != null ? plural(r.diasNoGC, 'dia', 'dias') : '—'}<small>aguardando</small></span></button>`).join('')}</div>`
     : '<div class="empty">Nenhuma solicitação aguardando o GC.</div>';
 
+  const byS = (k) => rows.filter((r) => r.sit === k).length;
   return `
   <div class="kpi-grid cols-3">
-    ${kpi({ label: 'Em andamento', icon: 'hourglass', color: 'var(--s-done)', value: rows.length, note: `<b>${money(sumMoney(rows))}</b> em negociação · ${semPrazo} aguardando prazo` })}
-    ${kpi({ label: 'Próximas do vencimento', icon: 'clock', color: 'var(--s-warn)', value: prox.length, note: `vencem em até ${CFG.PROXIMO_DIAS} dias` })}
-    ${kpi({ label: 'Em prorrogação', icon: 'rotate', color: 'var(--s-wait)', value: pror.length, note: prorPend.length ? `<b>${prorPend.length}</b> pedido${prorPend.length > 1 ? 's' : ''} aguardando aprovação` : 'Status da prorrogação = Aprovada' })}
-    ${kpi({ label: 'Iniciando hoje', icon: 'calendarPlus', color: 'var(--s-done)', value: hoje.length, note: `Data de Início = ${fmtD(today)}` })}
-    ${kpi({ label: 'Aguardando aprovação do GC', icon: 'userCheck', color: 'var(--s-wait)', value: gc.length, note: `${semInicio.length} aprovadas ainda sem data de início` })}
-    ${kpi({ label: 'Tempo médio em aberto', icon: 'timer', value: tm != null ? `${tm} dias` : '—', note: 'desde a Data de Início' })}
+    ${kpi({ label: 'Em andamento', icon: 'hourglass', color: 'var(--s-done)', value: rows.length, money: money(sumMoney(rows)),
+      tipHtml: tipCard({ head: 'Em andamento', big: money(sumMoney(rows)), bigSub: 'em negociação',
+        bar: EM_ANDAMENTO.map((k) => [byS(k), SIT[k].color]),
+        rows: EM_ANDAMENTO.filter((k) => k !== 'sem_prazo' || semPrazo).map((k) => [SIT[k].label, byS(k), SIT[k].color]) }) })}
+    ${kpi({ label: 'Próximas do vencimento', icon: 'clock', color: 'var(--s-warn)', value: prox.length, money: money(sumMoney(prox)),
+      tipHtml: tipCard({ head: 'Próximas do vencimento', color: SIT.proxima.color, big: rows.length ? `${share(prox.length, rows.length)}%` : '—', bigSub: 'das em andamento', bar: share(prox.length, rows.length), rule: `Vencem em até ${CFG.PROXIMO_DIAS} dias.` }) })}
+    ${kpi({ label: 'Em prorrogação', icon: 'rotate', color: 'var(--s-wait)', value: pror.length,
+      tipHtml: tipCard({ head: 'Em prorrogação', rows: [['Prorrogação aprovada', pror.length], ['Pedidos aguardando aprovação', prorPend.length]], rule: 'Status da prorrogação = Aprovada. Prazo estendido para 45 dias.' }) })}
+    ${kpi({ label: 'Iniciando hoje', icon: 'calendarPlus', color: 'var(--s-done)', value: hoje.length,
+      tipHtml: tipCard({ head: 'Iniciando hoje', rule: `Data de Início = ${fmtD(today)}. Não segue o filtro de período.` }) })}
+    ${kpi({ label: 'Aguardando aprovação do GC', icon: 'userCheck', color: 'var(--s-wait)', value: gc.length,
+      tipHtml: tipCard({ head: 'Aguardando o GC', rows: [['Aprovadas sem data de início', semInicio.length]], rule: 'Status da Aprovação GC = Pendente.' }) })}
+    ${kpi({ label: 'Tempo médio em aberto', icon: 'timer', value: tm != null ? `${tm} dias` : '—',
+      tipHtml: tipCard({ head: 'Tempo médio em aberto', rows: [['Prazo padrão', '30 dias'], ['Consideradas', tmL.length]], rule: 'Média de dias desde a Data de Início.' }) })}
   </div>
   <div class="charts">
-    ${chartCard('Prazo restante', `Dias até a Data Limite${semPrazo ? ` · ${semPrazo} ainda sem prazo calculado` : ''}`, hbars(faixaItems))}
+    ${chartCard('Prazo restante', `Dias até a Data Limite.${semPrazo ? ` ${plural(semPrazo, 'homologação ainda sem prazo calculado', 'homologações ainda sem prazo calculado')}.` : ''}`, hbars(faixaItems))}
     ${chartCard('Solicitações paradas no GC', 'Há mais tempo aguardando a decisão primeiro. Clique para abrir no Bitrix', gcList)}
   </div>
   ${table(rows, 'andamento', 'Homologações em andamento')}`;
@@ -782,14 +843,18 @@ function pageVencidas() {
   const faixas = [['1 a 7 dias', (d) => d <= 7], ['8 a 15 dias', (d) => d > 7 && d <= 15], ['16 a 30 dias', (d) => d > 15 && d <= 30], ['Mais de 30 dias', (d) => d > 30]];
   const items = faixas.map(([l, fn]) => {
     const rs = comAtraso.filter((r) => fn(r.atraso));
-    return { key: null, label: l, total: rs.length, segs: [{ v: rs.length, color: 'var(--s-late)', label: l }], tipExtra: `<div>${money(sumMoney(rs))}</div>` };
+    return { key: null, label: l, total: rs.length, segs: [{ v: rs.length, color: 'var(--s-late)', label: l }], tipRows: [['Valor', money(sumMoney(rs))]] };
   });
   return `
   <div class="kpi-grid">
-    ${kpi({ label: 'Vencidas', icon: 'alert', color: 'var(--s-late)', value: rows.length, note: 'passaram da Data Limite' })}
-    ${kpi({ label: 'Valor em risco', icon: 'coins', color: 'var(--s-late)', value: money(sumMoney(rows)), valueCls: 'money', note: 'soma do Valor das vencidas' })}
-    ${kpi({ label: 'Atraso médio', icon: 'timer', value: atrasoMedio != null ? `${atrasoMedio} dias` : '—', note: 'desde a Data Limite' })}
-    ${kpi({ label: 'Passaram do encerramento', icon: 'calendarX', color: 'var(--s-late)', value: passouEnc.length, note: `${semRet.length} com resultado automático "Sem retorno"` })}
+    ${kpi({ label: 'Vencidas', icon: 'alert', color: 'var(--s-late)', value: rows.length,
+      tipHtml: tipCard({ head: 'Vencidas', color: SIT.vencida.color, rule: 'Passaram da Data Limite sem resultado, ou o fluxo gravou “Sem retorno/Vencida”.' }) })}
+    ${kpi({ label: 'Valor em risco', icon: 'coins', color: 'var(--s-late)', value: money(sumMoney(rows)), valueCls: 'money',
+      tipHtml: tipCard({ head: 'Valor em risco', rule: 'Soma do campo Valor das homologações vencidas.' }) })}
+    ${kpi({ label: 'Atraso médio', icon: 'timer', value: atrasoMedio != null ? `${atrasoMedio} dias` : '—',
+      tipHtml: tipCard({ head: 'Atraso médio', rows: [['Consideradas', comAtraso.length]], rule: 'Média de dias desde a Data Limite.' }) })}
+    ${kpi({ label: 'Passaram do encerramento', icon: 'calendarX', color: 'var(--s-late)', value: passouEnc.length,
+      tipHtml: tipCard({ head: 'Passaram do encerramento', rows: [['Com resultado automático “Sem retorno”', semRet.length]], rule: 'Data limite para encerramento já passou.' }) })}
   </div>
   <div class="charts even">
     ${chartCard('Tempo de atraso', 'Dias desde a Data Limite', hbars(items))}
@@ -812,10 +877,15 @@ function pageConcluidas() {
 
   return `
   <div class="kpi-grid">
-    ${kpi({ label: 'Concluídas', icon: 'flag', color: 'var(--s-done)', value: rows.length, note: 'com resultado Aprovada ou Não aprovada' })}
-    ${kpi({ label: 'Aprovação pelo cliente', icon: 'percent', color: 'var(--s-ok)', value: pct(aprov.length, rows.length), note: `<b>${aprov.length}</b> aprovadas · <b>${nao.length}</b> não aprovadas` })}
-    ${kpi({ label: 'Valor aprovado', icon: 'coins', color: 'var(--s-ok)', value: money(vc), valueCls: 'money', note: 'segue para proposta comercial' })}
-    ${kpi({ label: 'Valor não aprovado', icon: 'coins', color: 'var(--s-late)', value: money(vn), valueCls: 'money', note: `${plural(nao.length, 'homologação não aprovada', 'homologações não aprovadas')} pelo cliente` })}
+    ${kpi({ label: 'Concluídas', icon: 'flag', color: 'var(--s-done)', value: rows.length,
+      tipHtml: tipCard({ head: 'Concluídas', rows: [['Aprovadas', aprov.length, 'var(--s-ok)'], ['Não aprovadas', nao.length, 'var(--s-late)']], rule: 'Resultado Aprovada ou Não aprovada.' }) })}
+    ${kpi({ label: 'Aprovação pelo cliente', icon: 'percent', color: 'var(--s-ok)', value: pct(aprov.length, rows.length),
+      tipHtml: tipCard({ head: 'Aprovação pelo cliente', bar: [[aprov.length, 'var(--s-ok)'], [nao.length, 'var(--s-late)']],
+        rows: [['Aprovadas', aprov.length, 'var(--s-ok)'], ['Não aprovadas', nao.length, 'var(--s-late)']] }) })}
+    ${kpi({ label: 'Valor aprovado', icon: 'coins', color: 'var(--s-ok)', value: money(vc), valueCls: 'money',
+      tipHtml: tipCard({ head: 'Valor aprovado', rows: [['Homologações', aprov.length]], rule: 'Segue para proposta comercial.' }) })}
+    ${kpi({ label: 'Valor não aprovado', icon: 'coins', color: 'var(--s-late)', value: money(vn), valueCls: 'money',
+      tipHtml: tipCard({ head: 'Valor não aprovado', rows: [['Homologações', nao.length]], rule: 'Não aprovadas pelo cliente.' }) })}
   </div>
   <div class="charts">
     ${chartCard('Resultados por produto', 'Clique num produto para filtrar', chartProdutos(rowsNoProd))}
@@ -848,7 +918,7 @@ function pageAjuda() {
     </dl></article>
     <article class="card"><h2>Indicadores</h2><dl>
       ${d('Iniciando hoje', 'Data de Início igual a hoje (ignora o filtro de período).')}
-      ${d('Em prorrogação', 'Abertas com Status da prorrogação = Aprovada. Os pedidos “Em aprovação” aparecem na nota.')}
+      ${d('Em prorrogação', 'Abertas com Status da prorrogação = Aprovada. Os pedidos “Em aprovação” aparecem ao passar o mouse no card.')}
       ${d('Aprovação pelo cliente', 'Aprovadas ÷ todas com resultado registrado (inclui Sem retorno).')}
       ${d('Tempo médio em aberto', 'Média de dias desde a Data de Início das homologações abertas.')}
       ${d('Aguardando aprovação do GC', 'Status da Aprovação GC = Pendente, em etapa aberta.')}
@@ -897,31 +967,48 @@ function renderFilters() {
     andamento: ['em_dia', 'proxima', 'sem_prazo'],
   }[state.page];
   const custom = state.f.period === 'custom'
-    ? `<div class="field"><span>De / até</span><div class="custom-range">
+    ? `<div class="custom-range">
         <input type="date" class="control" data-filter="de" value="${state.f.de}" aria-label="Data inicial">
         <span class="sep">–</span>
-        <input type="date" class="control" data-filter="ate" value="${state.f.ate}" aria-label="Data final"></div></div>` : '';
+        <input type="date" class="control" data-filter="ate" value="${state.f.ate}" aria-label="Data final"></div>` : '';
+  // filtros avançados ficam recolhidos; os que estão ativos aparecem como chips removíveis
+  const respName = state.rows.find((r) => r.respId === state.f.resp)?.resp || state.f.resp;
+  const active = [
+    ['emp', 'Empresa', state.f.emp], ['resp', 'Responsável', respName && state.f.resp ? respName : ''],
+    ['prod', 'Produto', state.f.prod ? prodLabel : ''], ['tipo', 'Tipo', state.f.tipo],
+    ['sit', 'Situação', state.f.sit && SIT[state.f.sit] ? SIT[state.f.sit].label : ''],
+  ].filter(([, , v]) => v);
+  const any = active.length || state.f.period !== 'all' || state.f.busca;
+  const open = state.filtersOpen;
   $('filters').hidden = state.page === 'ajuda';
   $('filters').innerHTML = `
-    <label class="field"><span>Período</span><select class="control" data-filter="period">
-      ${PERIODS.map(([v, l]) => `<option value="${v}" ${state.f.period === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-    ${custom}
-    ${selectField('Empresa do grupo', 'emp', uniqOpts((r) => [r.emp, r.emp]), 'Todas')}
-    ${selectField('Responsável', 'resp', uniqOpts((r) => [r.respId, r.resp]))}
-    <div class="field combo" id="combo"><span>Produto</span>
-      <button class="control combo-btn" data-action="combo" aria-haspopup="listbox" aria-expanded="${state.combo.open}"><span class="val">${esc(prodLabel)}</span>${ic('chevDown')}</button>
-      ${state.combo.open ? `<div class="combo-panel"><div class="combo-search">${ic('search')}<input class="control" id="prodSearch" placeholder="Pesquisar produto" value="${esc(state.combo.q)}" autocomplete="off"></div><div class="combo-list" id="comboList">${comboList()}</div></div>` : ''}
+    <div class="f-main">
+      <select class="control" data-filter="period" aria-label="Período">
+        ${PERIODS.map(([v, l]) => `<option value="${v}" ${state.f.period === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      ${custom}
+      <div class="f-search">${ic('search')}<input type="search" class="control" data-filter="busca" placeholder="Buscar negócio, empresa ou ID" value="${esc(state.f.busca)}" aria-label="Buscar"></div>
+      <button class="btn${open ? ' on' : ''}" data-action="filtersToggle" aria-expanded="${open}">${ic('sliders')}Filtros${active.length ? `<span class="f-count">${active.length}</span>` : ''}</button>
+      ${any ? '<button class="btn ghost" data-action="clear">Limpar</button>' : ''}
     </div>
-    ${selectField('Tipo', 'tipo', uniqOpts((r) => [r.tipo, r.tipo]))}
-    ${sitOpts ? selectField('Situação', 'sit', sitOpts.map((k) => [k, SIT[k].label]), 'Todas') : ''}
-    <label class="field grow"><span>Buscar</span><input type="search" class="control" data-filter="busca" placeholder="Negócio, empresa ou ID" value="${esc(state.f.busca)}"></label>
-    <button class="btn ghost" data-action="clear">Limpar filtros</button>`;
+    ${!open && active.length ? `<div class="f-chips">${active.map(([k, l, v]) =>
+      `<button class="chip" data-action="unfilter" data-val="${k}" title="Remover filtro"><span>${l}:</span> ${esc(v)}${ic('x')}</button>`).join('')}</div>` : ''}
+    ${open ? `<div class="f-adv">
+      ${selectField('Empresa do grupo', 'emp', uniqOpts((r) => [r.emp, r.emp]), 'Todas')}
+      ${selectField('Responsável', 'resp', uniqOpts((r) => [r.respId, r.resp]))}
+      <div class="field combo" id="combo"><span>Produto</span>
+        <button class="control combo-btn" data-action="combo" aria-haspopup="listbox" aria-expanded="${state.combo.open}"><span class="val">${esc(prodLabel)}</span>${ic('chevDown')}</button>
+        ${state.combo.open ? `<div class="combo-panel"><div class="combo-search">${ic('search')}<input class="control" id="prodSearch" placeholder="Pesquisar produto" value="${esc(state.combo.q)}" autocomplete="off"></div><div class="combo-list" id="comboList">${comboList()}</div></div>` : ''}
+      </div>
+      ${selectField('Tipo', 'tipo', uniqOpts((r) => [r.tipo, r.tipo]))}
+      ${sitOpts ? selectField('Situação', 'sit', sitOpts.map((k) => [k, SIT[k].label]), 'Todas') : ''}
+    </div>` : ''}`;
 }
 
 const RENDER = { geral: pageGeral, andamento: pageAndamento, vencidas: pageVencidas, concluidas: pageConcluidas, ajuda: pageAjuda };
 
 function render({ keepFilters = false } = {}) {
   TIPS = [];
+  hideTip();
   renderNav();
   if (!keepFilters) renderFilters();
   $('pageTitle').textContent = PAGES[state.page].title;
@@ -1025,6 +1112,8 @@ function bind() {
     const v = el.dataset.val;
     switch (el.dataset.action) {
       case 'combo': state.combo.open = !state.combo.open; state.combo.q = ''; renderFilters(); if (state.combo.open) $('prodSearch')?.focus(); break;
+      case 'filtersToggle': state.filtersOpen = !state.filtersOpen; state.combo.open = false; renderFilters(); break;
+      case 'unfilter': state.f[v] = ''; resetPg(); render(); break;
       case 'pickProd': state.f.prod = v; state.combo.open = false; resetPg(); render(); break;
       case 'prod': state.f.prod = state.f.prod === v ? '' : v; resetPg(); render(); break;
       case 'resp': state.f.resp = state.f.resp === v ? '' : v; resetPg(); render(); break;
@@ -1065,17 +1154,36 @@ function bind() {
     if (e.key === 'Escape' && $('stDrop')?.classList.contains('open')) { closeStatusMenu(); $('stDrop').querySelector('.st-btn').focus(); }
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('tr.row, div.aitem')) { e.preventDefault(); e.target.click(); }
   });
-  document.addEventListener('mousemove', (e) => {
-    const el = e.target.closest('[data-tip]');
+  // tooltip: KPIs e ícones de info ficam presos ao elemento (data-tipa); barras seguem o mouse
+  const showTip = (el, x0, y0) => {
     const t = $('tooltip');
-    if (!el || TIPS[+el.dataset.tip] == null) { t.hidden = true; return; }
-    t.innerHTML = TIPS[+el.dataset.tip]; t.hidden = false;
-    const pad = 14, w = t.offsetWidth, h = t.offsetHeight;
-    let x = e.clientX + pad, y = e.clientY + pad;
-    if (x + w > innerWidth - 8) x = e.clientX - w - pad;
-    if (y + h > innerHeight - 8) y = e.clientY - h - pad;
-    t.style.left = `${x}px`; t.style.top = `${y}px`;
-  });
+    if (!el || TIPS[+el.dataset.tip] == null) { t.hidden = true; tipEl = null; return; }
+    if (el !== tipEl) {
+      t.innerHTML = TIPS[+el.dataset.tip]; t.hidden = false;
+      t.classList.remove('in'); void t.offsetWidth; t.classList.add('in');
+      tipEl = el;
+    }
+    const w = t.offsetWidth, h = t.offsetHeight, gap = 10, m = 8;
+    let x, y;
+    if (el.hasAttribute('data-tipa') || x0 == null) {
+      const r = el.getBoundingClientRect();
+      const small = r.width < 60;   // ícone: centraliza; card: alinha à esquerda
+      x = small ? r.left + r.width / 2 - w / 2 : r.left + 12;
+      y = r.bottom + gap;
+      if (y + h > innerHeight - m && r.top - gap - h > m) y = r.top - gap - h;
+    } else {
+      x = x0 + 14; y = y0 + 14;
+      if (x + w > innerWidth - m) x = x0 - w - 14;
+      if (y + h > innerHeight - m) y = y0 - h - 14;
+    }
+    t.style.left = `${Math.max(m, Math.min(x, innerWidth - w - m))}px`;
+    t.style.top = `${Math.max(m, y)}px`;
+  };
+  document.addEventListener('mousemove', (e) => showTip(e.target.closest('[data-tip]'), e.clientX, e.clientY));
+  document.addEventListener('mouseleave', () => showTip(null));
+  document.addEventListener('focusin', (e) => { const el = e.target.closest('[data-tip]'); if (el) showTip(el); });
+  document.addEventListener('focusout', () => showTip(null));
+  window.addEventListener('scroll', () => showTip(null), { passive: true });
   window.addEventListener('hashchange', goPage);
   $('btnReload').onclick = () => load();
   $('btnCsv').onclick = exportCsv;
