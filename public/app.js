@@ -124,7 +124,7 @@ const state = {
   sort: {},
   pg: {},                                  // página atual da tabela, por página do dash
   pageSize: (() => { try { return +localStorage.getItem('dashHml.pageSize') || 10; } catch (e) { return 10; } })(),
-  group: {},                               // tabela agrupada por situação
+  tsit: {},                                // status escolhido nas opções da tabela ('' = todos)
 
   open: new Set(),
   combo: { open: false, q: '' },
@@ -484,7 +484,7 @@ const PAGE_COLS = {
 };
 const DEFAULT_SORT = { geral: ['sit', 1], andamento: ['dias', 1], vencidas: ['atraso', -1], concluidas: ['start', -1] };
 const PAGE_SIZES = [5, 10, 20, 50, 100];
-const GROUPABLE = ['geral', 'andamento'];   // páginas com mais de uma situação na tabela
+const STATUS_TABS = ['geral', 'andamento'];   // páginas com mais de uma situação na tabela
 
 function sortRows(rows, page) {
   const [key, dir] = state.sort[page] || DEFAULT_SORT[page];
@@ -499,10 +499,14 @@ function sortRows(rows, page) {
   });
 }
 
+// status escolhido nas opções da tabela (só vale se ainda existir linha com ele)
+function tableSit(rows, page) {
+  const k = STATUS_TABS.includes(page) ? state.tsit[page] : '';
+  return k && rows.some((r) => r.sit === k) ? k : '';
+}
 function tableOrder(rows, page) {
-  const sorted = sortRows(rows, page);
-  if (!(state.group[page] && GROUPABLE.includes(page))) return sorted;
-  return SIT_PRIORIDADE.flatMap((k) => sorted.filter((r) => r.sit === k));   // estável: mantém a ordenação escolhida dentro do grupo
+  const k = tableSit(rows, page);
+  return sortRows(k ? rows.filter((r) => r.sit === k) : rows, page);
 }
 const resetPg = () => { state.pg = {}; };
 
@@ -560,10 +564,18 @@ function detailHtml(r) {
 function table(rows, page, title, hint = 'Clique na linha para ver os detalhes da homologação.') {
   const cols = PAGE_COLS[page];
   const [sk, sd] = state.sort[page] || DEFAULT_SORT[page];
-  const canGroup = GROUPABLE.includes(page);
-  const grouped = canGroup && !!state.group[page];
   const head = `<th class="nosort" style="width:34px"></th>` + cols.map((k) =>
     `<th class="${COLS[k].r ? 'r' : ''}" data-action="sort" data-val="${k}" aria-sort="${sk === k ? (sd > 0 ? 'ascending' : 'descending') : 'none'}">${COLS[k].label}${sk === k ? `<span class="arrow">${sd > 0 ? '↑' : '↓'}</span>` : ''}</th>`).join('');
+
+  // opções de status: Todos + cada situação presente, com a quantidade
+  const sel = tableSit(rows, page);
+  const tabs = STATUS_TABS.includes(page) ? (() => {
+    const present = SIT_PRIORIDADE.filter((k) => rows.some((r) => r.sit === k));
+    if (present.length < 2 && !sel) return '';
+    const opt = (k, label, n, icon = '') => `<button role="tab" aria-selected="${sel === k}" class="st-opt${sel === k ? ' on' : ''}" data-action="tsit" data-val="${k}">${icon}${label}<span class="n">${n}</span></button>`;
+    return `<div class="st-tabs" role="tablist" aria-label="Ver homologações por status">${opt('', 'Todos', rows.length)}${present.map((k) =>
+      opt(k, SIT[k].label, rows.filter((r) => r.sit === k).length, `<span style="color:${SIT[k].color};display:inline-flex">${ic(SIT[k].icon)}</span>`)).join('')}</div>`;
+  })() : '';
 
   const ordered = tableOrder(rows, page);
   const size = state.pageSize;
@@ -572,33 +584,20 @@ function table(rows, page, title, hint = 'Clique na linha para ver os detalhes d
   state.pg[page] = cur;
   const slice = ordered.slice(cur * size, (cur + 1) * size);
 
-  // totais por situação para o cabeçalho de cada grupo
-  const groupInfo = {};
-  if (grouped) ordered.forEach((r) => { const g = groupInfo[r.sit] || (groupInfo[r.sit] = { n: 0, rows: [] }); g.n++; g.rows.push(r); });
-
-  let prevSit = null;
-  const body = rows.length ? slice.map((r, i) => {
-    let grp = '';
-    if (grouped && r.sit !== prevSit) {
-      const g = groupInfo[r.sit];
-      const cont = i === 0 && cur > 0 && ordered[cur * size - 1]?.sit === r.sit;
-      grp = `<tr class="grp"><td colspan="${cols.length + 1}">${badge(r.sit)}<span class="grp-n">${plural(g.n, 'homologação', 'homologações')} · ${money(sumMoney(g.rows))}${cont ? ' · continuação' : ''}</span></td></tr>`;
-    }
-    prevSit = r.sit;
+  const body = ordered.length ? slice.map((r) => {
     const open = state.open.has(r.id);
-    return `${grp}<tr class="row${open ? ' open' : ''}" data-action="toggle" data-val="${r.id}" tabindex="0" aria-expanded="${open}" title="Clique para ver os detalhes">
+    return `<tr class="row${open ? ' open' : ''}" data-action="toggle" data-val="${r.id}" tabindex="0" aria-expanded="${open}" title="Clique para ver os detalhes">
       <td><span class="chev">${ic('chevRight')}</span></td>
       ${cols.map((k) => `<td class="${COLS[k].r ? 'r' : ''}">${COLS[k].html ? COLS[k].html(r) : esc(COLS[k].val(r))}</td>`).join('')}</tr>
       ${open ? `<tr class="detail"><td colspan="${cols.length + 1}">${detailHtml(r)}</td></tr>` : ''}`;
   }).join('') : `<tr><td colspan="${cols.length + 1}" class="empty">Nenhuma homologação com esses filtros.</td></tr>`;
 
-  const right = canGroup
-    ? `<button class="btn sm toggle${grouped ? ' on' : ''}" data-action="group" aria-pressed="${grouped}" title="Separar a lista por situação (em dia, próximas, vencidas…)">${ic('layers')}${grouped ? 'Agrupado por status' : 'Ver por status'}</button>`
-    : `<p>${hint}</p>`;
+  const valorSel = sel ? ` · ${money(sumMoney(ordered))}` : '';
   return `<section class="card table-card" id="tabela">
-    <div class="table-top"><h2>${title}<span class="c">${rows.length}</span></h2>${right}</div>
+    <div class="table-top"><h2>${title}<span class="c">${ordered.length}${valorSel}</span></h2>${tabs ? '' : `<p>${hint}</p>`}</div>
+    ${tabs ? `<div class="table-tabs">${tabs}</div>` : ''}
     <div class="table-wrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>
-    ${rows.length ? pager(ordered.length, cur, pages) : ''}</section>`;
+    ${ordered.length ? pager(ordered.length, cur, pages) : ''}</section>`;
 }
 
 // ============================================================ páginas
@@ -1012,7 +1011,7 @@ function bind() {
       case 'prod': state.f.prod = state.f.prod === v ? '' : v; resetPg(); render(); break;
       case 'resp': state.f.resp = state.f.resp === v ? '' : v; resetPg(); render(); break;
       case 'pg': state.pg[state.page] = +v; render({ keepFilters: true }); document.getElementById('tabela')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); break;
-      case 'group': state.group[state.page] = !state.group[state.page]; resetPg(); render({ keepFilters: true }); break;
+      case 'tsit': state.tsit[state.page] = v; state.pg[state.page] = 0; render({ keepFilters: true }); break;
       case 'valueMode': state.valueMode = v; render({ keepFilters: true }); break;
       case 'sort': {
         const cur = state.sort[state.page] || DEFAULT_SORT[state.page];
@@ -1023,7 +1022,9 @@ function bind() {
       case 'toggle': if (e.target.closest('a,button')) break; state.open.has(v) ? state.open.delete(v) : state.open.add(v); render({ keepFilters: true }); break;
       case 'open': {
         state.open.add(v);
-        const pos = tableOrder(hml(filterRows(state.rows)), 'geral').findIndex((r) => r.id === v);
+        const base = hml(filterRows(state.rows));
+        if (!tableOrder(base, 'geral').some((r) => r.id === v)) state.tsit.geral = '';   // o card não está no status escolhido: volta para Todos
+        const pos = tableOrder(base, 'geral').findIndex((r) => r.id === v);
         if (pos >= 0) state.pg.geral = Math.floor(pos / state.pageSize);
         render({ keepFilters: true });
         document.querySelector(`tr.row[data-val="${v}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); break;
