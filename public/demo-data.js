@@ -5,6 +5,7 @@ window.DEMO = {
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
     const add = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+    const days = (a, b) => Math.round((a - b) / 864e5);
     const iso = (d) => (d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T03:00:00+03:00` : '');
 
     const ctx = {
@@ -25,6 +26,7 @@ window.DEMO = {
       },
       users: { 11: 'Ana Ribeiro', 12: 'Carlos Menezes', 13: 'Fernanda Lopes', 14: 'Rafael Souza', 15: 'Juliana Prado', 2: 'Jeferson Cezar', 1433: 'Alexsander Giusti' },
       companies: { 1: 'Atacadão Dia a Dia', 2: 'Logística Horizonte', 3: 'Farmácias Vida', 4: 'Distribuidora Norte', 5: 'Mercado Bom Preço', 6: 'Grupo Alvorada', 7: 'Rede Sol Supermercados' },
+      resultDates: {},
     };
     const produtos = [
       ['Notebook Acer Aspire 5', 34223, 4200], ['Coletor de dados Zebra TC22', 34223, 6800], ['Impressora térmica ZD230', 34223, 3100],
@@ -66,9 +68,22 @@ window.DEMO = {
       if (result === '31516' && rnd() < 0.6) stage = 'C121:LOSE';
       if (!result && rnd() < 0.06) stage = 'C121:LOSE';
       const semPrazo = i === 2;
+      // data em que o resultado foi registrado (no portal vem do comentário "Próxima ação comercial" do fluxo 2671)
+      let rDate = null;
+      if (result && !semPrazo) {
+        if (result === '31517') rDate = limit;                       // Sem retorno: gravado pelo fluxo no vencimento
+        else {
+          const span = Math.max(1, Math.min(days(limit, start), days(today, start)));
+          rDate = add(start, Math.max(1, Math.round(span * (0.35 + rnd() * 0.65))));
+        }
+        if (rDate > today) rDate = today;
+        if (rnd() < 0.88) ctx.resultDates[r.ID] = rDate;             // ~12% sem comentário (negócios antigos)
+      }
+      const closedStage = stage === 'C121:WON' || stage === 'C121:LOSE';
       Object.assign(r, {
         STAGE_ID: stage,
-        DATE_CREATE: iso(add(start, -3)), MOVED_TIME: iso(start),
+        DATE_CREATE: iso(add(start, -3)), MOVED_TIME: iso(closedStage && rDate ? rDate : start),
+        DATE_MODIFY: iso(rDate || start),
         UF_CRM_1782506233448: '31510', UF_CRM_1773682099: iso(add(start, -1)), UF_CRM_1773682111: pick(['2', '1433']),
         UF_CRM_1782506061324: iso(start),
         UF_CRM_1782506246229: semPrazo ? '' : iso(limit),

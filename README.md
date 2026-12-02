@@ -50,6 +50,12 @@ O app é 100% estático. Dá pra zipar a pasta `public/` e subir como **aplicati
 | Encerrada sem resultado | negócio em etapa final (ganho/perdido) sem resultado |
 | Resultado positivo | aprovadas ÷ todas com resultado (inclui Sem Retorno/Vencida) |
 | Tempo médio em aberto | média de (hoje − início) das não concluídas |
+| Data do resultado | último comentário "Próxima ação comercial…" que o fluxo 2671 grava na timeline quando o Resultado entra (`crm.timeline.comment.list`, em lotes de 50). Reservas: Sem Retorno no vencimento → Data Limite; etapa final → `MOVED_TIME`; senão `DATE_MODIFY` (aproximado, fica fora do tempo médio) |
+| Tempo médio de homologação | média de (data do resultado − início) das Aprovadas e Não aprovadas |
+| Tendência (abertas, em dia, próximas, vencidas) | o painel é reconstruído dia a dia (`sitAt`) e compara hoje com 7/30/90 dias atrás; prorrogações usam a Data Limite atual |
+| Tendência (aprovação, tempo médio) | resultados registrados nos últimos N dias × N dias anteriores |
+| Amostras a devolver | Status do recolhimento = Pendente; dias desde o registro do resultado |
+| Calendário | próximo prazo de cada homologação: Data Limite (em andamento) ou Data limite para encerramento (vencidas, enquanto não passar) |
 | Parado na etapa | hoje − `MOVED_TIME` (data em que o negócio entrou na etapa atual) |
 | Valores em R$ | sempre exatos, com milhar e centavos (R$ 26.218,23); somados em centavos, nunca abreviados |
 
@@ -64,5 +70,6 @@ Os dias e a situação são calculados na hora, no navegador. O painel não depe
 
 ## Limitações conhecidas
 
-- "Tempo médio de homologação" (até o resultado) precisa de um campo **Data do resultado**, que não existe. Hoje o painel mostra o tempo médio em aberto.
+- A data do resultado depende do comentário do fluxo 2671, que existe desde 30/11/2026. Negócios mais antigos usam as datas de reserva.
+- O app precisa do escopo **crm** para ler os comentários da timeline (já está entre os escopos).
 - Produto é texto livre (`UF_CRM_1782505925157`). O agrupamento só ignora maiúsculas e espaços, e a análise por produto depende da padronização da tarefa 04.

@@ -1,4 +1,4 @@
-/* Dash de Homologações e envio de amostras — Tecnoset (v2)
+/* Dash de Homologações e envio de amostras — Tecnoset (v4: tendência, tempo até o resultado, devolução)
  * App local do Bitrix24. Lê o pipeline 121 (Testes) com o token de quem abriu o app,
  * então cada usuário só vê os negócios que já vê no CRM.
  */
@@ -34,6 +34,11 @@ const CFG = {
   RESULT_IDS: { '31514': 'aprovada', '31516': 'nao_aprovada', '31517': 'sem_retorno' },
   PRORROG_IDS: { '34239': 'em_aprovacao', '34241': 'aprovada', '34243': 'recusada' },
   PRIO_IDS: { '31503': 'baixa', '31505': 'media', '31507': 'alta' },
+  RECOLH_IDS: { '34245': 'pendente', '34247': 'concluido', '34249': 'na' },   // Status do recolhimento (devolução)
+  // o fluxo 2671 escreve este comentário na timeline no momento em que o Resultado é gravado:
+  // a data dele é a "data do resultado" (não existe campo para isso)
+  RESULT_COMMENT: /^\s*Pr[óo]xima a[çc][ãa]o comercial/i,
+  TREND_WINDOWS: [7, 30, 90],
 };
 
 // ============================================================ ícones (Lucide, inline)
@@ -70,6 +75,10 @@ const ICONS = {
   sliders: '<path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/>',
   expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
   rotate: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
+  arrowUpRight: '<path d="M7 17 17 7M7 7h10v10"/>',
+  arrowDownRight: '<path d="m7 7 10 10M17 7v10H7"/>',
+  package: '<path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12M3.3 7l8.7 5 8.7-5M7.5 4.27l9 5.15"/>',
+  stopwatch: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M5 3 2 6M22 6l-3-3M10 2h4"/>',
 };
 const ic = (name, extra = '') => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true" ${extra}>${ICONS[name] || ''}</svg>`;
 
@@ -133,6 +142,8 @@ const state = {
   filtersOpen: false,
   funnelModal: false,    // pop-up com o funil detalhado
   combo: { open: false, q: '' },
+  // janela da tendência dos KPIs (comparar com N dias atrás); fica salva no navegador
+  trendWin: (() => { try { const v = +localStorage.getItem('dashHml.trendWin'); return CFG.TREND_WINDOWS.includes(v) ? v : 30; } catch (e) { return 30; } })(),
 };
 
 // ============================================================ utilitários
@@ -234,7 +245,45 @@ function buildRow(raw, ctx) {
   r.ref = r.start || r.decisao || r.moved || r.created;   // data usada no filtro de período
   r.diasNoGC = r.sit === 'aguardando_gc' && r.moved ? days(today, r.moved) : null;
   r.diasEtapa = r.moved ? Math.max(0, days(today, r.moved)) : null;   // tempo parado na etapa atual (MOVED_TIME)
+  r.modified = parseD(raw.DATE_MODIFY);
+  r.recolhKey = CFG.RECOLH_IDS[raw[F.recolh]] || null;
+
+  // ---- data do resultado (sem campo próprio). Ordem de confiança:
+  // 1) comentário "Próxima ação comercial" do fluxo 2671 (exato) · 2) Sem retorno gravado pelo fluxo no D-0 = Data Limite
+  // 3) negócio em etapa final = data em que entrou nela · 4) última alteração do negócio (aproximado; fica fora do tempo médio)
+  const closed = r.semantics === 'S' || r.semantics === 'F';
+  const rd = ctx.resultDates?.[r.id];
+  r.resultDate = null; r.resultSrc = null;
+  if (r.result && r.isHml) {
+    if (rd) { r.resultDate = rd; r.resultSrc = 'comentario'; }
+    else if (r.result === 'sem_retorno' && r.limit && r.limit <= today) { r.resultDate = r.limit; r.resultSrc = 'vencimento'; }
+    else if (closed && r.moved) { r.resultDate = r.moved; r.resultSrc = 'etapa'; }
+    else if (r.modified) { r.resultDate = r.modified; r.resultSrc = 'alteracao'; }
+    if (r.resultDate && r.start && r.resultDate < r.start) r.resultDate = r.start;
+  }
+  // tempo de homologação = Início → resultado (só Aprovada / Não aprovada, com data confiável)
+  r.duracao = r.sit === 'concluida' && r.resultDate && r.resultSrc !== 'alteracao' ? days(r.resultDate, r.start) : null;
+
+  // ---- quando a homologação deixou de estar aberta (para reconstruir o painel em datas passadas)
+  if (r.result === 'aprovada' || r.result === 'nao_aprovada') r.closedAt = r.resultDate || r.moved || today;
+  else if (r.result === 'sem_retorno') r.closedAt = null;           // continua "vencida" até o GC registrar o resultado real
+  else r.closedAt = closed ? (r.moved || r.modified) : null;
+
+  // ---- devolução da amostra: Status do recolhimento = Pendente
+  r.devolver = r.recolhKey === 'pendente';
+  r.devolverDesde = r.devolver ? (r.resultDate || r.limit || r.moved) : null;
+  r.diasDevolver = r.devolverDesde ? Math.max(0, days(today, r.devolverDesde)) : null;
   return r;
+}
+
+// situação de uma homologação numa data qualquer (fim do dia D). Em D = hoje dá o mesmo que classify().
+function sitAt(r, D) {
+  if (!r.isHml || !r.start || r.start > D) return null;
+  if (r.closedAt && r.closedAt <= D) return null;
+  if (r.result === 'sem_retorno') { const v = r.resultDate || r.limit; if (!v || v <= D) return 'vencida'; }
+  if (!r.limit) return 'sem_prazo';
+  const dr = days(r.limit, D);
+  return dr < 0 ? 'vencida' : dr <= CFG.PROXIMO_DIAS ? 'proxima' : 'em_dia';
 }
 
 // ============================================================ Bitrix24 (BX24.js)
@@ -256,6 +305,37 @@ async function listAll(method, p = {}) {
   return out;
 }
 
+// até 50 chamadas por requisição (limite do Bitrix)
+function callBatch(cmds) {
+  return new Promise((resolve) => {
+    BX24.callBatch(cmds, (res) => {
+      const out = {};
+      Object.keys(cmds).forEach((k) => { const r = res[k]; out[k] = r && !r.error() ? r.data() : null; });
+      resolve(out);
+    });
+  });
+}
+
+// data em que o Resultado foi gravado = último comentário "Próxima ação comercial" do fluxo 2671.
+// Volta { idNegócio: Date }. Se der erro, o painel segue com as datas de reserva (ver buildRow).
+async function loadResultDates(ids) {
+  const out = {};
+  for (let i = 0; i < ids.length; i += 50) {
+    const cmds = {};
+    ids.slice(i, i + 50).forEach((id) => {
+      cmds[`d${id}`] = ['crm.timeline.comment.list', { filter: { ENTITY_ID: id, ENTITY_TYPE: 'deal' }, select: ['ID', 'CREATED', 'COMMENT'], order: { ID: 'DESC' } }];
+    });
+    try {
+      const res = await callBatch(cmds);
+      Object.entries(res).forEach(([k, list]) => {
+        const hits = (list || []).filter((c) => CFG.RESULT_COMMENT.test(c.COMMENT || '')).map((c) => new Date(c.CREATED)).filter((d) => !isNaN(d));
+        if (hits.length) { const d = new Date(Math.max(...hits)); out[k.slice(1)] = new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+      });
+    } catch (e) { console.warn('Datas de resultado indisponíveis:', e); }
+  }
+  return out;
+}
+
 async function loadFromBitrix() {
   const F = CFG.F;
   const [fieldsRes, stageRes] = await Promise.all([
@@ -269,7 +349,7 @@ async function loadFromBitrix() {
 
   const deals = await listAll('crm.deal.list', {
     filter: { CATEGORY_ID: CFG.PIPELINE },
-    select: ['ID', 'TITLE', 'STAGE_ID', 'COMPANY_ID', 'ASSIGNED_BY_ID', 'OPPORTUNITY', 'DATE_CREATE', 'MOVED_TIME', ...Object.values(F)],
+    select: ['ID', 'TITLE', 'STAGE_ID', 'COMPANY_ID', 'ASSIGNED_BY_ID', 'OPPORTUNITY', 'DATE_CREATE', 'DATE_MODIFY', 'MOVED_TIME', ...Object.values(F)],
     order: { ID: 'DESC' },
   });
   // só o que entrou no processo de homologação: pediu aprovação ao GC ou tem Data de Início
@@ -277,15 +357,17 @@ async function loadFromBitrix() {
 
   const userIds = [...new Set(relevant.flatMap((d) => [d.ASSIGNED_BY_ID, String(d[F.aprovador] || '').replace('user_', '')]).filter((x) => x && x !== '0'))];
   const companyIds = [...new Set(relevant.map((d) => d.COMPANY_ID).filter((x) => x && x !== '0'))];
-  const [users, companies] = await Promise.all([
+  const withResult = relevant.filter((d) => d[F.result] && d[F.start]).map((d) => String(d.ID));
+  const [users, companies, resultDates] = await Promise.all([
     userIds.length ? listAll('user.get', { filter: { ID: userIds } }) : [],
     companyIds.length ? listAll('crm.company.list', { filter: { ID: companyIds }, select: ['ID', 'TITLE'] }) : [],
+    withResult.length ? loadResultDates(withResult) : {},
   ]);
 
   const stages = {};
   stageRes.data().forEach((s) => { stages[s.STATUS_ID] = { name: s.NAME, semantics: s.SEMANTICS || null }; });
   const ctx = {
-    enums, stages,
+    enums, stages, resultDates,
     users: Object.fromEntries(users.map((u) => [String(u.ID), `${u.NAME || ''} ${u.LAST_NAME || ''}`.trim() || u.EMAIL])),
     companies: Object.fromEntries(companies.map((c) => [String(c.ID), c.TITLE])),
   };
@@ -356,10 +438,59 @@ const share = (n, total) => (total ? Math.round((n / total) * 100) : 0);
 // barra fina de proporção no rodapé do card (o próprio percentual em forma visual)
 const meter = (parts) => `<div class="meter" aria-hidden="true">${parts.filter(([v]) => v > 0).map(([v, c]) => `<span style="flex:${v};background:${c}"></span>`).join('')}</div>`;
 
+// ============================================================ tendência
+// Reconstrói o painel em cada dia da janela (sitAt) para comparar "agora" com "N dias atrás".
+// Janela de 90 dias usa um ponto a cada 3 dias.
+function trendSeries(rows, win = state.trendWin) {
+  const step = win > 31 ? 3 : 1;
+  const hm = rows.filter((r) => r.isHml);
+  const out = [];
+  for (let k = win; k >= 0; k -= step) {
+    const D = addDays(today, -k);
+    const c = { D, abertas: 0, em_dia: 0, proxima: 0, vencida: 0, sem_prazo: 0 };
+    hm.forEach((r) => { const s = sitAt(r, D); if (s) { c[s]++; c.abertas++; } });
+    out.push(c);
+  }
+  return out;
+}
+const signed = (d, fmt = (v) => v) => (d > 0 ? `+${fmt(d)}` : d < 0 ? `−${fmt(-d)}` : '0');
+// selo de variação. good: 'up' (subir é bom), 'down' (cair é bom) ou null (neutro)
+function trendChip(now, prev, { good = null, fmt = (v) => v, unit = '', title = '' } = {}) {
+  if (now == null || prev == null || !isFinite(now) || !isFinite(prev)) return '';
+  const d = Math.round((now - prev) * 10) / 10;
+  const cls = d === 0 ? 'flat' : good == null ? 'neutral' : (d > 0) === (good === 'up') ? 'good' : 'bad';
+  const icon = d > 0 ? 'arrowUpRight' : d < 0 ? 'arrowDownRight' : 'minus';
+  return `<span class="trend ${cls}" ${title ? `title="${esc(title)}"` : ''}>${ic(icon)}${d === 0 ? 'igual' : `${fmt(Math.abs(d))}${unit}`}</span>`;
+}
+// linha fininha com área, no rodapé do card. O ponto marca hoje.
+function sparkline(values, color) {
+  if (!values.length) return '';
+  const W = 100, H = 30, n = values.length;
+  const max = Math.max(...values), min = Math.min(...values), span = max - min || 1;
+  const x = (i) => (n === 1 ? W : (i / (n - 1)) * W);
+  const y = (v) => (max === min ? H / 2 : H - 3 - ((v - min) / span) * (H - 8));
+  const pts = values.map((v, i) => `${x(i).toFixed(2)},${y(v).toFixed(2)}`);
+  const lx = x(n - 1), ly = y(values[n - 1]);
+  return `<div class="spark" aria-hidden="true" style="--c:${color}"><div class="sp-box">
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+      <path class="sp-area" d="M0,${H} L${pts.join(' L')} L${W},${H} Z"/>
+      <polyline class="sp-line" points="${pts.join(' ')}"/>
+    </svg>
+    <i style="left:${(lx / W) * 100}%;top:${(ly / H) * 100}%"></i>
+  </div></div>`;
+}
+const winLabel = (w = state.trendWin) => `Há ${w} dias`;
+// média de um campo nas linhas cuja data cai numa janela [a, b]
+const avgIn = (rows, dateFn, valFn, a, b) => {
+  const l = rows.filter((r) => { const d = dateFn(r); return d && d >= a && d <= b && valFn(r) != null; });
+  return { n: l.length, avg: l.length ? sum(l, valFn) / l.length : null, rows: l };
+};
+
 // card de KPI: só rótulo, número e (opcional) o valor em R$. O resto mora no tooltip.
-function kpi({ label, icon, color, value, money: m, href, sit, tipHtml, extra = '', cls = '', valueCls = '' }) {
+function kpi({ label, icon, color, value, money: m, href, sit, tipHtml, extra = '', cls = '', valueCls = '', trend = '', spark = '' }) {
   const mark = icon ? `<span style="color:${color || 'var(--text-2)'};display:inline-flex">${ic(icon)}</span>` : '';
-  const inner = `<div class="k-label">${mark}<span>${esc(label)}</span></div><div class="k-value ${valueCls}">${value}</div>${m != null ? `<div class="k-money">${m}</div>` : ''}${extra}`;
+  const val = `<div class="k-value ${valueCls}">${value}</div>`;
+  const inner = `<div class="k-label">${mark}<span>${esc(label)}</span></div>${trend ? `<div class="k-row">${val}${trend}</div>` : val}${m != null ? `<div class="k-money">${m}</div>` : ''}${extra}${spark}`;
   const t = tipHtml ? `${tip(tipHtml)} data-tipa` : '';
   return href
     ? `<a class="card kpi ${cls}" href="${href}" ${sit ? `data-sitlink="${sit}"` : ''} ${t}>${inner}<span class="go">${ic('arrowRight')}</span></a>`
@@ -574,7 +705,11 @@ const COLS = {
   prorrog:  { label: 'Prorrogação', val: (r) => r.prorrogLabel, html: (r) => esc(r.prorrogLabel) || '<span class="muted">—</span>' },
   result:   { label: 'Resultado', val: (r) => r.resultLabel, html: (r) => (r.result ? `<span style="color:${RES[r.result].color};font-weight:600">${esc(r.resultLabel)}</span>` : '<span class="muted">—</span>') },
   prox:     { label: 'Próxima ação', val: (r) => r.proxAcao, html: (r) => (r.proxAcao ? `<span class="ell" title="${esc(r.proxAcao)}">${esc(r.proxAcao)}</span>` : '<span class="muted">—</span>') },
-  recolh:   { label: 'Devolução', val: (r) => r.recolh, html: (r) => esc(r.recolh) || '<span class="muted">—</span>' },
+  recolh:   { label: 'Devolução', val: (r) => r.recolh,
+              html: (r) => (r.devolver ? `<span class="pend" title="Amostra ainda com o cliente">${ic('package')}Pendente${r.diasDevolver != null ? ` · ${r.diasDevolver} d` : ''}</span>` : esc(r.recolh) || '<span class="muted">—</span>') },
+  resDate:  { label: 'Resultado em', val: (r) => r.resultDate,
+              html: (r) => (r.resultDate ? `<span ${r.resultSrc !== 'comentario' ? `class="muted" title="${{ vencimento: 'Gravado pelo fluxo no vencimento', etapa: 'Data em que entrou na etapa final', alteracao: 'Aproximado: última alteração do negócio' }[r.resultSrc]}"` : ''}>${fmtD(r.resultDate)}${r.resultSrc === 'alteracao' ? '*' : ''}</span>` : '<span class="muted">—</span>') },
+  duracao:  { label: 'Duração', r: true, val: (r) => r.duracao, html: (r) => (r.duracao != null ? plural(r.duracao, 'dia', 'dias') : '<span class="muted">—</span>') },
   stage:    { label: 'Fase', val: (r) => r.stage, html: (r) => `<span class="ell" title="${esc(r.stage)}">${esc(r.stage)}</span>` },
   valor:    { label: 'Valor', r: true, val: (r) => r.valor, html: (r) => money(r.valor) },
   etapa:    { label: 'Parado na etapa', r: true, val: (r) => r.diasEtapa,
@@ -585,7 +720,7 @@ const PAGE_COLS = {
   geral:      ['deal', 'sit', 'product', 'resp', 'start', 'limit', 'dias', 'etapa', 'result', 'valor', 'id'],
   andamento:  ['deal', 'sit', 'prio', 'product', 'resp', 'start', 'limit', 'dias', 'etapa', 'prorrog', 'valor', 'id'],
   vencidas:   ['deal', 'atraso', 'product', 'resp', 'limit', 'enc', 'etapa', 'result', 'prox', 'recolh', 'valor', 'id'],
-  concluidas: ['deal', 'result', 'product', 'resp', 'start', 'prox', 'recolh', 'stage', 'etapa', 'valor', 'id'],
+  concluidas: ['deal', 'result', 'product', 'resp', 'start', 'resDate', 'duracao', 'prox', 'recolh', 'etapa', 'valor', 'id'],
 };
 const DEFAULT_SORT = { geral: ['sit', 1], andamento: ['dias', 1], vencidas: ['atraso', -1], concluidas: ['start', -1] };
 const PAGE_SIZES = [5, 10, 20, 50, 100];
@@ -658,8 +793,10 @@ function detailHtml(r) {
       ['Dias para o limite', r.diasRestantes ?? ''], ['Prorrogação', esc(r.prorrogLabel)],
       ['Justificativa', esc(r.prorrogJust)]])}</div>
     <div><h3>Resultado</h3>${dl([
-      ['Situação', SIT[r.sit].label], ['Resultado', esc(r.resultLabel)], ['Próxima ação', esc(r.proxAcao)],
-      ['Devolução', esc(r.recolh)], ['Fase', esc(r.stage)], ['Valor', money(r.valor)]])}</div>
+      ['Situação', SIT[r.sit].label], ['Resultado', esc(r.resultLabel)],
+      ['Registrado em', r.resultDate ? `${fmtD(r.resultDate)}${r.resultSrc !== 'comentario' ? ` <span class="muted">(${{ vencimento: 'no vencimento', etapa: 'etapa final', alteracao: 'aproximado' }[r.resultSrc]})</span>` : ''}` : ''],
+      ['Duração', r.duracao != null ? plural(r.duracao, 'dia', 'dias') : ''], ['Próxima ação', esc(r.proxAcao)],
+      ['Devolução', r.devolver ? `Pendente${r.diasDevolver != null ? ` há ${plural(r.diasDevolver, 'dia', 'dias')}` : ''}` : esc(r.recolh)], ['Fase', esc(r.stage)], ['Valor', money(r.valor)]])}</div>
     <div class="full">
       <button class="btn primary" data-action="bitrix" data-val="${r.id}">${ic('external')} Abrir negócio no Bitrix24</button>
     </div>
@@ -717,44 +854,181 @@ function table(rows, page, title, hint = 'Clique na linha para ver os detalhes d
 
 // ============================================================ páginas
 // linha principal: abertas e as 3 situações de prazo (cada número aparece uma vez só)
+// cabeçalho de seção com o seletor da janela de comparação (7, 30 ou 90 dias)
+function trendSection(title) {
+  return `<div class="kpi-section has-tools"><span>${title}</span>
+    <div class="trend-ctl" role="group" aria-label="Comparar com">
+      <span class="tc-label">${ic('trend')}Comparar com</span>
+      <div class="seg mini">${CFG.TREND_WINDOWS.map((w) =>
+        `<button class="${state.trendWin === w ? 'on' : ''}" aria-pressed="${state.trendWin === w}" data-action="trendWin" data-val="${w}">${w} dias</button>`).join('')}</div>
+    </div></div>`;
+}
+
+// tooltip padrão da tendência de um KPI: agora × N dias atrás, maior e menor da janela
+function trendTipRows(ser, key) {
+  const vals = ser.map((p) => p[key]);
+  const prev = vals[0], now = vals[vals.length - 1];
+  const iMax = vals.lastIndexOf(Math.max(...vals)), iMin = vals.lastIndexOf(Math.min(...vals));
+  return [
+    [`Hoje`, now], [winLabel(), prev], ['Variação', signed(now - prev)],
+    ['Maior na janela', `${vals[iMax]} em ${fmtD(ser[iMax].D).slice(0, 5)}`],
+    ['Menor na janela', `${vals[iMin]} em ${fmtD(ser[iMin].D).slice(0, 5)}`],
+  ];
+}
+
 function statusRow(rows) {
   const ab = rows.filter((r) => r.aberta);
   const by = (k) => ab.filter((r) => r.sit === k);
   const keys = ['em_dia', 'proxima', 'vencida', 'sem_prazo'];
+  const ser = trendSeries(rows);
+  const first = ser[0], last = ser[ser.length - 1];
+  const tRule = `Tendência: o painel é reconstruído dia a dia com as datas de início, limite e resultado. Mudanças de prazo (prorrogação) usam a data limite atual.`;
 
   // abertas: o tooltip mostra a divisão por situação (o que antes era a barra colorida)
   const abertas = kpi({
-    label: 'Homologações abertas', icon: 'hourglass', value: ab.length, cls: 'main',
+    label: 'Homologações abertas', icon: 'hourglass', value: ab.length, cls: 'main has-spark',
     money: money(sumMoney(ab)),
+    trend: trendChip(last.abertas, first.abertas, { title: `Comparado com ${state.trendWin} dias atrás` }),
+    spark: sparkline(ser.map((p) => p.abertas), 'var(--s-done)'),
     tipHtml: tipCard({
       head: 'Homologações abertas', big: money(sumMoney(ab)), bigSub: 'em negociação',
       bar: keys.map((k) => [by(k).length, SIT[k].color]),
-      rows: keys.filter((k) => k !== 'sem_prazo' || by(k).length).map((k) => [SIT[k].label, by(k).length, SIT[k].color]),
+      rows: [...keys.filter((k) => k !== 'sem_prazo' || by(k).length).map((k) => [SIT[k].label, by(k).length, SIT[k].color]),
+        [winLabel(), first.abertas]],
       rule: by('sem_prazo').length ? 'Aguardando prazo = tem Data de Início, mas ainda sem Data Limite.' : '',
     }),
   });
 
-  const tile = (k, label, href, rule, moneyNote) => {
+  // good: se subir é bom ('up') ou ruim ('down')
+  const tile = (k, label, href, rule, good, moneyNote) => {
     const rs = by(k);
     const s = share(rs.length, ab.length);
     return kpi({
-      label, icon: SIT[k].icon, color: SIT[k].color, value: rs.length, cls: 'main', href, sit: k === 'vencida' ? null : k,
+      label, icon: SIT[k].icon, color: SIT[k].color, value: rs.length, cls: 'main has-spark', href, sit: k === 'vencida' ? null : k,
       money: money(sumMoney(rs)),
+      trend: trendChip(last[k], first[k], { good, title: `Comparado com ${state.trendWin} dias atrás` }),
+      spark: sparkline(ser.map((p) => p[k]), SIT[k].color),
       tipHtml: tipCard({
         head: label, color: SIT[k].color,
         big: ab.length ? `${s}%` : '—', bigSub: 'das abertas', bar: s,
-        rows: moneyNote ? [[moneyNote, money(sumMoney(rs))]] : [],
-        rule,
+        rows: [...(moneyNote ? [[moneyNote, money(sumMoney(rs))]] : []), ...trendTipRows(ser, k)],
+        rule: `${rule} ${tRule}`,
       }),
     });
   };
-  return `<div class="kpi-section">Abertas agora</div>
+  return `${trendSection('Abertas agora')}
   <div class="kpi-grid">
     ${abertas}
-    ${tile('em_dia', 'Em dia', '#andamento', `Faltam mais de ${CFG.PROXIMO_DIAS} dias para a Data Limite.`)}
-    ${tile('proxima', 'Próximas do vencimento', '#andamento', `Vencem em até ${CFG.PROXIMO_DIAS} dias.`)}
-    ${tile('vencida', 'Vencidas', '#vencidas', 'Passaram da Data Limite sem resultado.', 'Valor em risco')}
+    ${tile('em_dia', 'Em dia', '#andamento', `Faltam mais de ${CFG.PROXIMO_DIAS} dias para a Data Limite.`, 'up')}
+    ${tile('proxima', 'Próximas do vencimento', '#andamento', `Vencem em até ${CFG.PROXIMO_DIAS} dias.`, 'down')}
+    ${tile('vencida', 'Vencidas', '#vencidas', 'Passaram da Data Limite sem resultado.', 'down', 'Valor em risco')}
   </div>`;
+}
+
+// ---- tempo médio de homologação (Início → resultado), com tendência: últimos N dias × N dias anteriores
+function tempoMedioKpi(rows, rowsAll, { cls = '', label = 'Tempo médio de homologação' } = {}) {
+  const l = rows.filter((r) => r.duracao != null);
+  const avg = l.length ? Math.round(sum(l, (r) => r.duracao) / l.length) : null;
+  const w = state.trendWin;
+  const cur = avgIn(rowsAll, (r) => r.resultDate, (r) => r.duracao, addDays(today, -w + 1), today);
+  const prev = avgIn(rowsAll, (r) => r.resultDate, (r) => r.duracao, addDays(today, -2 * w + 1), addDays(today, -w));
+  const by = (k) => { const x = l.filter((r) => r.result === k); return x.length ? `${Math.round(sum(x, (r) => r.duracao) / x.length)} dias` : '—'; };
+  const src = (k) => rows.filter((r) => r.sit === 'concluida' && r.resultSrc === k).length;
+  const semData = rows.filter((r) => r.sit === 'concluida' && r.duracao == null).length;
+  return kpi({
+    label, icon: 'stopwatch', color: 'var(--s-done)', cls,
+    value: avg != null ? `${avg} dias` : '—',
+    trend: cur.avg != null && prev.avg != null ? trendChip(Math.round(cur.avg), Math.round(prev.avg), { good: 'down', unit: ' d', title: `Últimos ${w} dias × ${w} dias anteriores` }) : '',
+    tipHtml: tipCard({
+      head: 'Tempo médio de homologação', big: avg != null ? `${avg} dias` : '—', bigSub: `em ${plural(l.length, 'homologação', 'homologações')}`,
+      rows: [['Aprovadas', by('aprovada'), 'var(--s-ok)'], ['Não aprovadas', by('nao_aprovada'), 'var(--s-late)'],
+        [`Últimos ${w} dias`, cur.avg != null ? `${Math.round(cur.avg)} dias (${cur.n})` : '—'],
+        [`${w} dias anteriores`, prev.avg != null ? `${Math.round(prev.avg)} dias (${prev.n})` : '—'],
+        ...(src('comentario') ? [['Data exata (comentário do fluxo)', src('comentario')]] : []),
+        ...(src('etapa') ? [['Data da etapa final', src('etapa')]] : []),
+        ...(semData ? [['Sem data confiável (fora da média)', semData]] : [])],
+      rule: 'Dias entre a Data de Início e o registro do Resultado (Aprovada ou Não aprovada). A data do resultado vem do comentário “Próxima ação comercial” que o fluxo grava na hora.',
+    }),
+  });
+}
+
+// ---- aprovação pelo cliente com tendência (resultados registrados nos últimos N dias × N anteriores)
+function aprovTrend(rowsAll) {
+  const w = state.trendWin;
+  const rate = (a, b) => { const l = rowsAll.filter((r) => r.result && r.resultDate && r.resultDate >= a && r.resultDate <= b); return l.length ? { p: (l.filter((r) => r.result === 'aprovada').length / l.length) * 100, n: l.length } : null; };
+  const cur = rate(addDays(today, -w + 1), today), prev = rate(addDays(today, -2 * w + 1), addDays(today, -w));
+  return {
+    chip: cur && prev ? trendChip(Math.round(cur.p), Math.round(prev.p), { good: 'up', unit: ' p.p.', title: `Últimos ${w} dias × ${w} dias anteriores` }) : '',
+    rows: [[`Últimos ${w} dias`, cur ? `${Math.round(cur.p)}% (${cur.n})` : '—'], [`${w} dias anteriores`, prev ? `${Math.round(prev.p)}% (${prev.n})` : '—']],
+  };
+}
+
+// ---- amostras que ainda precisam voltar (Status do recolhimento = Pendente)
+function devolverKpi(rows, { cls = '', href = '#concluidas' } = {}) {
+  const l = rows.filter((r) => r.devolver);
+  const max = l.length ? Math.max(...l.map((r) => r.diasDevolver ?? 0)) : null;
+  const mais30 = l.filter((r) => (r.diasDevolver ?? 0) > 30).length;
+  return kpi({
+    label: 'Amostras a devolver', icon: 'package', color: 'var(--s-orange)', value: l.length, href, cls,
+    tipHtml: tipCard({
+      head: 'Amostras a devolver', color: 'var(--s-orange)', big: money(sumMoney(l)), bigSub: 'em amostras fora',
+      rows: [['Unidades', sum(l, (r) => r.qty || 0) || '—'], ...(max != null ? [['Mais antiga', plural(max, 'dia', 'dias')]] : []),
+        ...(mais30 ? [['Há mais de 30 dias', mais30, 'var(--s-late)']] : [])],
+      rule: 'Tipo Produtos com Status do recolhimento = Pendente. Conta desde o registro do resultado.',
+    }),
+  });
+}
+
+// lista: amostras a devolver, mais antigas primeiro
+function devolverList(rows, n = 8) {
+  const l = rows.filter((r) => r.devolver).sort((a, b) => (b.diasDevolver ?? 0) - (a.diasDevolver ?? 0));
+  if (!l.length) return '<div class="empty">Nenhuma amostra pendente de devolução.</div>';
+  const col = (d) => (d > 30 ? 'var(--s-late)' : d > 15 ? 'var(--s-warn)' : 'var(--s-orange)');
+  return `<div class="alist">${l.slice(0, n).map((r) => `<div class="aitem" data-action="bitrix" data-val="${r.id}" tabindex="0" role="button">
+      <span class="pill-ico" style="color:${col(r.diasDevolver)};background:color-mix(in srgb, ${col(r.diasDevolver)} 14%, transparent)">${ic('package')}</span>
+      <span style="min-width:0"><a class="t-link" href="${dealUrl(r.id)}" target="_blank" rel="noopener" data-action="bitrix" data-val="${r.id}">${esc(r.title)}${ic('external')}</a>
+        <div class="s">${esc(r.product)}${r.qty ? ` · ${plural(r.qty, 'unidade', 'unidades')}` : ''} · ${esc(r.resp)} · ${esc(r.company || 'Sem empresa')}</div></span>
+      <span class="d">${r.diasDevolver != null ? plural(r.diasDevolver, 'dia', 'dias') : '—'}<small>${r.resultLabel ? esc(r.resultLabel) : 'pendente'}</small></span></div>`).join('')}
+    ${l.length > n ? `<div class="alist-more">+ ${l.length - n} na tabela (coluna Devolução)</div>` : ''}</div>`;
+}
+
+// gráfico: entradas (iniciadas) e saídas (resultado registrado) por semana, últimas 12 semanas
+function chartFluxo(rowsAll, weeks = 12) {
+  const dow = (today.getDay() + 6) % 7;
+  const mon0 = addDays(today, -dow);
+  const W = [];
+  for (let i = weeks - 1; i >= 0; i--) {
+    const a = addDays(mon0, -7 * i), b = addDays(a, 6);
+    const ini = rowsAll.filter((r) => r.isHml && r.start >= a && r.start <= b);
+    const fim = rowsAll.filter((r) => r.isHml && r.result && r.resultDate && r.resultDate >= a && r.resultDate <= b);
+    const end = b > today ? today : b;
+    const abertas = rowsAll.filter((r) => sitAt(r, end)).length;
+    W.push({ a, b, ini, fim, abertas, cur: i === 0 });
+  }
+  const max = Math.max(1, ...W.map((w) => Math.max(w.ini.length, w.fim.length)));
+  const totI = sum(W, (w) => w.ini.length), totF = sum(W, (w) => w.fim.length);
+  const net = totI - totF;
+  const nice = Math.max(1, Math.ceil(max / 2) * 2);
+  const ticks = [nice, nice / 2, 0];
+  const resumo = `<div class="fx-sum">
+    <span><b>${totI}</b> iniciadas</span><span><b>${totF}</b> com resultado</span>
+    <span class="fx-net ${net > 0 ? 'up' : net < 0 ? 'down' : ''}">${net > 0 ? `A fila cresceu <b>${net}</b>` : net < 0 ? `A fila diminuiu <b>${-net}</b>` : 'Fila estável'} em ${weeks} semanas</span></div>`;
+  const cols = W.map((w) => {
+    const ap = w.fim.filter((r) => r.result === 'aprovada').length;
+    const t = tip(tipCard({
+      head: [`Semana ${fmtD(w.a).slice(0, 5)} – ${fmtD(w.b).slice(0, 5)}${w.cur ? ' (atual)' : ''}`, ''],
+      rows: [['Iniciadas', w.ini.length, 'var(--s-done)'], ['Com resultado', w.fim.length, 'var(--s-ok)'],
+        ...(w.fim.length ? [['Aprovadas pelo cliente', ap]] : []), ['Abertas no fim da semana', w.abertas]],
+    }));
+    const h = (n) => `${(n / nice) * 100}%`;
+    return `<div class="fx-col${w.cur ? ' cur' : ''}" ${t}>
+      <div class="fx-bars"><span class="fx-b ini${w.ini.length ? '' : ' z'}" style="height:${h(w.ini.length)}"></span><span class="fx-b fim${w.fim.length ? '' : ' z'}" style="height:${h(w.fim.length)}"></span></div>
+      <div class="fx-x">${fmtD(w.a).slice(0, 5)}</div></div>`;
+  }).join('');
+  return `${legend(['ini', 'fim'], { ini: { label: 'Iniciadas', color: 'var(--s-done)' }, fim: { label: 'Com resultado registrado', color: 'var(--s-ok)' } })}
+    ${resumo}
+    <div class="fx"><div class="fx-y">${ticks.map((t) => `<span>${t}</span>`).join('')}</div>
+      <div class="fx-plot"><div class="fx-grid">${ticks.map(() => '<i></i>').join('')}</div><div class="fx-cols">${cols}</div></div></div>`;
 }
 
 function valueCard(rows) {
@@ -814,27 +1088,34 @@ function pageGeral() {
   const rowsNoProd = hml(filterRows(state.rows, { skipProd: true }));
 
   const gcMax = gc.length ? Math.max(...gc.map((r) => r.diasNoGC ?? 0)) : null;
+  const apT = aprovTrend(noPeriod);
   return `
   ${statusRow(rows)}
   <div class="kpi-section">Acompanhamento</div>
-  <div class="kpi-grid compact">
+  <div class="kpi-grid compact cols-5">
     ${kpi({ label: 'Iniciando hoje', icon: 'calendarPlus', color: 'var(--s-done)', value: hoje.length, href: '#andamento',
       tipHtml: tipCard({ head: 'Iniciando hoje', rows: [['Hoje', hoje.length], ['Nesta semana', semana.length]], rule: 'Data de Início = hoje. Não segue o filtro de período.' }) })}
     ${kpi({ label: 'Em prorrogação', icon: 'rotate', color: 'var(--s-wait)', value: pror.length, href: '#andamento',
       tipHtml: tipCard({ head: 'Em prorrogação', rows: [['Prorrogação aprovada', pror.length], ['Pedidos aguardando aprovação', prorPend.length]], rule: 'Prazo estendido para 45 dias.' }) })}
-    ${kpi({ label: 'Aguardando aprovação do GC', icon: 'userCheck', color: 'var(--s-wait)', value: gc.length, href: '#andamento',
+    ${kpi({ label: 'Aguardando o GC', icon: 'userCheck', color: 'var(--s-wait)', value: gc.length, href: '#andamento',
       tipHtml: tipCard({ head: 'Aguardando o GC', rows: [...(gcMax != null ? [['Mais antiga', plural(gcMax, 'dia', 'dias')]] : []), ['Aprovadas sem data de início', semInicio.length]], rule: 'Status da Aprovação GC = Pendente.' }) })}
     ${kpi({ label: 'Tempo médio em aberto', icon: 'timer', value: tm != null ? `${tm} dias` : '—',
       tipHtml: tipCard({ head: 'Tempo médio em aberto', rows: [['Prazo padrão', '30 dias'], ['Abertas consideradas', media.length]], rule: 'Média de dias desde a Data de Início.' }) })}
+    ${devolverKpi(noPeriod)}
   </div>
   <div class="kpi-section">Resultado comercial</div>
-  <div class="kpi-grid cols-3">
+  <div class="kpi-grid">
     ${valueCard(rows)}
     ${convCard(rows)}
     ${kpi({ label: 'Aprovação pelo cliente', icon: 'percent', color: 'var(--s-ok)', value: pct(aprov.length, comRes.length), href: '#concluidas',
+      trend: apT.chip,
       extra: comRes.length ? meter([[aprov.length, 'var(--s-ok)'], [comRes.length - aprov.length, 'color-mix(in srgb, var(--text-3) 30%, transparent)']]) : '',
       tipHtml: tipCard({ head: 'Aprovação pelo cliente', bar: share(aprov.length, comRes.length), color: 'var(--s-ok)',
-        rows: [['Aprovadas', aprov.length, 'var(--s-ok)'], ['Com resultado registrado', comRes.length]], rule: 'Aprovadas ÷ todas com resultado (inclui Sem retorno).' }) })}
+        rows: [['Aprovadas', aprov.length, 'var(--s-ok)'], ['Com resultado registrado', comRes.length], ...apT.rows], rule: 'Aprovadas ÷ todas com resultado (inclui Sem retorno). A tendência compara os resultados registrados em cada janela.' }) })}
+    ${tempoMedioKpi(rows, noPeriod)}
+  </div>
+  <div class="charts" style="grid-template-columns:1fr">
+    ${chartCard('Entradas e saídas por semana', 'Homologações iniciadas e com resultado registrado em cada semana (segunda a domingo), nas últimas 12 semanas. Se entram mais do que saem, a fila de abertas cresce. Segue os filtros, menos o período. Passe o mouse numa semana para ver os números.', chartFluxo(noPeriod))}
   </div>
   <div class="charts">
     ${chartCard('Funil do processo', 'Quantos negócios chegam a cada etapa, da solicitação ao GC até a aprovação do cliente. Passe o mouse em uma etapa para ver o percentual e o valor. Em "Ver mais detalhes" aparece o que ficou pelo caminho entre as etapas.', funnel(all, false),
@@ -1007,9 +1288,16 @@ function pageConcluidas() {
   const prox = groupBy(rows.filter((r) => r.proxAcao), (r) => r.proxAcao, (r) => r.proxAcao)
     .map((g) => ({ key: null, label: g.label, total: g.rows.length, segs: [{ v: g.rows.length, color: 'var(--bar)', label: g.label }] }));
   const rowsNoProd = hml(filterRows(state.rows, { skipProd: true })).filter((r) => r.sit === 'concluida');
+  const noPeriod = hml(filterRows(state.rows, { skipPeriod: true, skipSit: true }));
+  // tempo médio por produto (só com data confiável)
+  const tProd = topN(groupBy(rows.filter((r) => r.duracao != null), (r) => r.productKey, (r) => r.product), CFG.TOP).map((g) => {
+    const avg = Math.round(sum(g.rows, (r) => r.duracao) / g.rows.length);
+    return { key: null, label: g.label, total: avg, display: `${avg} d`, segs: [{ v: avg, color: 'var(--s-done)', label: 'Dias' }],
+      tipRows: [['Homologações', g.rows.length], ['Mais rápida', `${Math.min(...g.rows.map((r) => r.duracao))} dias`], ['Mais lenta', `${Math.max(...g.rows.map((r) => r.duracao))} dias`]] };
+  }).sort((a, b) => b.total - a.total);
 
   return `
-  <div class="kpi-grid">
+  <div class="kpi-grid cols-5">
     ${kpi({ label: 'Concluídas', icon: 'flag', color: 'var(--s-done)', value: rows.length,
       tipHtml: tipCard({ head: 'Concluídas', rows: [['Aprovadas', aprov.length, 'var(--s-ok)'], ['Não aprovadas', nao.length, 'var(--s-late)']], rule: 'Resultado Aprovada ou Não aprovada.' }) })}
     ${kpi({ label: 'Aprovação pelo cliente', icon: 'percent', color: 'var(--s-ok)', value: pct(aprov.length, rows.length),
@@ -1019,9 +1307,14 @@ function pageConcluidas() {
       tipHtml: tipCard({ head: 'Valor aprovado', rows: [['Homologações', aprov.length]], rule: 'Segue para proposta comercial.' }) })}
     ${kpi({ label: 'Valor não aprovado', icon: 'coins', color: 'var(--s-late)', value: money(vn), valueCls: 'money',
       tipHtml: tipCard({ head: 'Valor não aprovado', rows: [['Homologações', nao.length]], rule: 'Não aprovadas pelo cliente.' }) })}
+    ${tempoMedioKpi(rows, noPeriod, { label: 'Tempo médio' })}
   </div>
   <div class="charts">
     ${chartCard('Resultados por produto', 'Clique num produto para filtrar', chartProdutos(rowsNoProd))}
+    ${chartCard(`Amostras a devolver <span class="c-count">${noPeriod.filter((r) => r.devolver).length}</span>`, 'Produtos enviados ao cliente com Status do recolhimento = Pendente, há mais tempo primeiro. Os dias contam desde o registro do resultado. Inclui as vencidas. Não segue o filtro de período. Clique para abrir no Bitrix.', devolverList(noPeriod))}
+  </div>
+  <div class="charts even">
+    ${chartCard('Tempo de homologação por produto', 'Média de dias entre a Data de Início e o registro do resultado, por produto', tProd.length ? hbars(tProd) : '<div class="empty">Sem homologações concluídas com data de resultado.</div>')}
     ${chartCard('Próxima ação comercial', 'Definida pelo fluxo depois do resultado', hbars(prox))}
   </div>
   <div class="charts even" style="grid-template-columns:1fr">
@@ -1053,7 +1346,19 @@ function pageAjuda() {
       ${d('Em prorrogação', 'Abertas com Status da prorrogação = Aprovada. Os pedidos “Em aprovação” aparecem ao passar o mouse no card.')}
       ${d('Aprovação pelo cliente', 'Aprovadas ÷ todas com resultado registrado (inclui Sem retorno).')}
       ${d('Tempo médio em aberto', 'Média de dias desde a Data de Início das homologações abertas.')}
+      ${d('Tempo médio de homologação', 'Média de dias entre a Data de Início e o registro do Resultado, nas homologações Aprovadas ou Não aprovadas.')}
       ${d('Aguardando aprovação do GC', 'Status da Aprovação GC = Pendente, em etapa aberta.')}
+      ${d('Amostras a devolver', 'Status do recolhimento = Pendente (só existe para o tipo Produtos). Os dias contam desde o registro do resultado. Não segue o filtro de período.')}
+    </dl></article>
+    <article class="card"><h2>Data do resultado</h2><dl>
+      ${d('De onde vem', 'Não existe campo para isso. Quando o Resultado é gravado, o fluxo 2671 escreve na timeline o comentário “Próxima ação comercial…”, e a data desse comentário é a data do resultado. Se o resultado mudou, vale o último.')}
+      ${d('Reservas', 'Sem o comentário (negócios de antes de 30/11/2026): Sem retorno gravado no vencimento usa a Data Limite; negócio em Ganho/Perdido usa a data em que entrou na etapa; nos demais, a última alteração do negócio (aproximado, marcado com * e fora do tempo médio).')}
+    </dl></article>
+    <article class="card"><h2>Tendência</h2><dl>
+      ${d('Comparar com', 'Escolha 7, 30 ou 90 dias no topo da Visão geral. A escolha fica salva no navegador.')}
+      ${d('Situação das abertas', 'O painel é reconstruído dia a dia com as datas de início, limite e resultado, e a seta compara hoje com N dias atrás. A linha no card mostra o caminho. Prazos prorrogados usam a Data Limite atual, então o passado pode ficar um pouco diferente do que se via no dia.')}
+      ${d('Aprovação e tempo médio', 'Comparam os resultados registrados nos últimos N dias com os N dias anteriores.')}
+      ${d('Cores da seta', 'Verde quando a mudança é boa (mais em dia, menos vencidas, mais aprovação, menos tempo). Vermelho quando é ruim. Cinza quando é neutra.')}
     </dl></article>
     <article class="card"><h2>Ganho x perdido</h2><dl>
       ${d('Ganho (convertido)', 'Resultado Aprovada, ou negócio Ganho.')}
@@ -1172,8 +1477,9 @@ function exportCsv() {
     ['Prioridade', (r) => (r.prio ? PRIO[r.prio].label : '')], ['Motivo da homologação', (r) => r.motivo],
     ['Data da decisão GC', (r) => fmtD(r.decisao)], ['Início', (r) => fmtD(r.start)], ['Data limite', (r) => fmtD(r.limit)],
     ['Encerramento', (r) => fmtD(r.enc)], ['Dias p/ limite', (r) => r.diasRestantes], ['Situação', (r) => SIT[r.sit].label],
-    ['Prorrogação', (r) => r.prorrogLabel], ['Resultado', (r) => r.resultLabel], ['Próxima ação', (r) => r.proxAcao],
-    ['Devolução', (r) => r.recolh], ['Fase', (r) => r.stage], ['Valor', (r) => (+r.valor || 0).toFixed(2).replace('.', ',')],
+    ['Prorrogação', (r) => r.prorrogLabel], ['Resultado', (r) => r.resultLabel],
+    ['Resultado registrado em', (r) => fmtD(r.resultDate)], ['Duração (dias)', (r) => r.duracao], ['Próxima ação', (r) => r.proxAcao],
+    ['Devolução', (r) => r.recolh], ['Dias com a amostra pendente', (r) => (r.devolver ? r.diasDevolver : '')], ['Fase', (r) => r.stage], ['Valor', (r) => (+r.valor || 0).toFixed(2).replace('.', ',')],
   ];
   const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const csv = [cols.map(([h]) => cell(h)).join(';'), ...rows.map((r) => cols.map(([, fn]) => cell(fn(r) === '—' ? '' : fn(r))).join(';'))].join('\r\n');
@@ -1303,6 +1609,10 @@ function bind() {
         break;
       }
       case 'valueMode': state.valueMode = v; render({ keepFilters: true }); break;
+      case 'trendWin':
+        state.trendWin = +v;
+        try { localStorage.setItem('dashHml.trendWin', v); } catch (err) { /* sem storage */ }
+        render({ keepFilters: true }); break;
       case 'sort': {
         const cur = state.sort[state.page] || DEFAULT_SORT[state.page];
         state.sort[state.page] = [v, cur[0] === v ? -cur[1] : 1];
