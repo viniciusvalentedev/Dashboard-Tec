@@ -37,6 +37,19 @@ A URL do ngrok muda a cada execução, então atualize os dois caminhos no app l
 
 O app é 100% estático. Dá pra zipar a pasta `public/` e subir como **aplicativo local estático**: o próprio Bitrix hospeda, e não precisa de ngrok, Vercel nem servidor.
 
+## Permissões e configurações (só administradores)
+
+No menu, em **Administração**, aparecem duas telas para quem é administrador do Bitrix24:
+
+- **Permissões**: por pessoa, quais páginas ela vê (Visão geral, Em andamento, Vencidas, Concluídas, Calendário), se vê os **valores em R$** e se pode **exportar**. Quem não está na lista segue "Todos os outros usuários". O olho de cada linha mostra o painel como aquela pessoa, já com as alterações não salvas.
+- **Configurações**: dias para "Próximo do vencimento" (padrão 15, igual ao campo do Bitrix), página inicial, janela da tendência e linhas por tabela (estes três valem para quem não escolheu outra opção no navegador).
+
+Onde fica salvo: `app.option` do aplicativo, chaves `dashAcl` e `dashSettings` (JSON). Todo usuário lê; só administrador grava (o Bitrix recusa `app.option.set` de quem não é). No modo demonstração fica no `localStorage`.
+
+Importante: isto **só esconde** páginas e informações do painel. Os negócios continuam vindo com a permissão de CRM de quem abriu. Sem a permissão de valores, o app nem pede o campo `OPPORTUNITY`. Se não conseguir ler as permissões, o painel não abre (não libera tudo por engano).
+
+Métodos usados: `user.current`, `user.admin`, `app.option.get`, `app.option.set`, `user.search` (adicionar pessoa).
+
 ## Regras de cálculo (validar com o cliente)
 
 | Item | Regra |
@@ -63,7 +76,7 @@ Os dias e a situação são calculados na hora, no navegador. O painel não depe
 
 ## Arquivos
 
-- `public/app.js`: configuração (códigos dos campos no topo, em `CFG`), carga via REST, regras, gráficos e tabela
+- `public/app.js`: configuração (códigos dos campos no topo, em `CFG`), carga via REST, regras, gráficos, tabela, permissões e configurações
 - `public/demo-data.js`: dados fictícios do modo demonstração
 - `public/install.html`: chama `BX24.installFinish()`
 - `server.js`: serve `public/` em GET e POST

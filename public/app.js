@@ -78,6 +78,15 @@ const ICONS = {
   arrowUpRight: '<path d="M7 17 17 7M7 7h10v10"/>',
   arrowDownRight: '<path d="m7 7 10 10M17 7v10H7"/>',
   package: '<path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12M3.3 7l8.7 5 8.7-5M7.5 4.27l9 5.15"/>',
+  flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
+  calendar: '<path d="M8 2v4M16 2v4"/><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M3 10h18"/>',
+  settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+  shieldCheck: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
+  eye: '<path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/>',
+  trash: '<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  plus: '<path d="M5 12h14M12 5v14"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+  lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
   stopwatch: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M5 3 2 6M22 6l-3-3M10 2h4"/>',
 };
 const ic = (name, extra = '') => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true" ${extra}>${ICONS[name] || ''}</svg>`;
@@ -115,7 +124,11 @@ const PAGES = {
   andamento:  { title: 'Em andamento', icon: 'hourglass' },
   vencidas:   { title: 'Vencidas',     icon: 'alert' },
   concluidas: { title: 'Concluídas',   icon: 'checkCircle' },
+  calendario: { title: 'Calendário',   icon: 'calendar' },
   ajuda:      { title: 'Como calculamos', icon: 'help' },
+  config:     { title: 'Configurações', icon: 'settings' },
+  permissoes: { title: 'Permissões',    icon: 'shieldCheck' },
+  semacesso:  { title: 'Sem acesso',    icon: 'lock' },
 };
 
 const PERIODS = [
@@ -141,7 +154,13 @@ const state = {
   openRep: new Set(),                      // responsáveis expandidos em "Motivos de reprovação"
   filtersOpen: false,
   funnelModal: false,    // pop-up com o funil detalhado
+  cal: { off: 0, day: null, kind: 'all' },   // calendário: deslocamento (blocos de 4 semanas), dia aberto, tipo de prazo
   combo: { open: false, q: '' },
+  permDraft: null,       // Permissões: edição ainda não salva
+  cfgDraft: null,        // Configurações: edição ainda não salva
+  us: { q: '', res: [], busy: false, open: false },   // busca de usuários em Permissões
+  saving: false,
+  admMsg: null,          // resultado do último salvar (barra do topo)
   // janela da tendência dos KPIs (comparar com N dias atrás); fica salva no navegador
   trendWin: (() => { try { const v = +localStorage.getItem('dashHml.trendWin'); return CFG.TREND_WINDOWS.includes(v) ? v : 30; } catch (e) { return 30; } })(),
 };
@@ -157,6 +176,10 @@ function parseD(v) {
 const days = (a, b) => Math.round((a - b) / 864e5);
 const fmtD = (d) => (d ? d.toLocaleDateString('pt-BR') : '—');
 const isoD = (d) => (d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : '');
+const WD = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
+const WD_LONG = ['segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado', 'domingo'];
+const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const dm = (d) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // textos livres do CRM trazem "Nome (email@empresa): ..." — mostra só o nome
 const txt = (v) => String(v || '').replace(/\s*[(<\[]\s*[^\s()<>\[\]]+@[^\s()<>\[\]]+\s*[)>\]]/g, '').replace(/\s{2,}/g, ' ').trim();
@@ -167,7 +190,8 @@ const sumMoney = (arr) => arr.reduce((a, r) => a + cents(r.valor), 0) / 100;
 const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 // valor sempre exato, com milhar e centavos (R$ 26.218,23). Nunca abreviar.
 // Soma em centavos para não acumular erro de ponto flutuante.
-const money = (v) => BRL.format(Math.round((v || 0) * 100) / 100);
+const MASK = '<span class="masked" title="Valores ocultos para o seu usuário">R$ •••</span>';
+const money = (v) => (canValores() ? BRL.format(Math.round((v || 0) * 100) / 100) : MASK);
 const cents = (v) => Math.round((+v || 0) * 100);
 const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '—');
 
@@ -349,7 +373,7 @@ async function loadFromBitrix() {
 
   const deals = await listAll('crm.deal.list', {
     filter: { CATEGORY_ID: CFG.PIPELINE },
-    select: ['ID', 'TITLE', 'STAGE_ID', 'COMPANY_ID', 'ASSIGNED_BY_ID', 'OPPORTUNITY', 'DATE_CREATE', 'DATE_MODIFY', 'MOVED_TIME', ...Object.values(F)],
+    select: ['ID', 'TITLE', 'STAGE_ID', 'COMPANY_ID', 'ASSIGNED_BY_ID', ...(canValores() ? ['OPPORTUNITY'] : []), 'DATE_CREATE', 'DATE_MODIFY', 'MOVED_TIME', ...Object.values(F)],
     order: { ID: 'DESC' },
   });
   // só o que entrou no processo de homologação: pediu aprovação ao GC ou tem Data de Início
@@ -423,6 +447,11 @@ const tip = (html) => { TIPS.push(html); return `data-tip="${TIPS.length - 1}"`;
 // conteúdo padrão dos tooltips: cabeçalho, número de destaque, barra, linhas chave/valor e a regra
 // head: texto ou [texto, valor à direita]; rows: [rótulo, valor, cor?]
 function tipCard({ head, color, big, bigSub = '', bar, barColor, rows = [], rule = '' }) {
+  if (!canValores()) {   // sem permissão de valores: some o número em R$ em vez de mostrar a máscara no tooltip
+    if (typeof big === 'string' && big.includes(MASK)) { big = null; bigSub = ''; }
+    rows = rows.filter((r) => !String(r[1]).includes(MASK));
+    if (rule && rule.includes(MASK)) rule = '';
+  }
   const [h, hv] = Array.isArray(head) ? head : [head, null];
   return `<div class="tt">
     ${h ? `<div class="tt-head">${color ? `<i style="background:${color}"></i>` : ''}<span>${h}</span>${hv != null ? `<b>${hv}</b>` : ''}</div>` : ''}
@@ -490,7 +519,7 @@ const avgIn = (rows, dateFn, valFn, a, b) => {
 function kpi({ label, icon, color, value, money: m, href, sit, tipHtml, extra = '', cls = '', valueCls = '', trend = '', spark = '' }) {
   const mark = icon ? `<span style="color:${color || 'var(--text-2)'};display:inline-flex">${ic(icon)}</span>` : '';
   const val = `<div class="k-value ${valueCls}">${value}</div>`;
-  const inner = `<div class="k-label">${mark}<span>${esc(label)}</span></div>${trend ? `<div class="k-row">${val}${trend}</div>` : val}${m != null ? `<div class="k-money">${m}</div>` : ''}${extra}${spark}`;
+  const inner = `<div class="k-label">${mark}<span>${esc(label)}</span></div>${trend ? `<div class="k-row">${val}${trend}</div>` : val}${m != null && canValores() ? `<div class="k-money">${m}</div>` : ''}${extra}${spark}`;
   const t = tipHtml ? `${tip(tipHtml)} data-tipa` : '';
   return href
     ? `<a class="card kpi ${cls}" href="${href}" ${sit ? `data-sitlink="${sit}"` : ''} ${t}>${inner}<span class="go">${ic('arrowRight')}</span></a>`
@@ -804,7 +833,7 @@ function detailHtml(r) {
 }
 
 function table(rows, page, title, hint = 'Clique na linha para ver os detalhes da homologação.') {
-  const cols = PAGE_COLS[page];
+  const cols = PAGE_COLS[page].filter((k) => k !== 'valor' || canValores());
   const [sk, sd] = state.sort[page] || DEFAULT_SORT[page];
   const head = `<th class="nosort" style="width:34px"></th>` + cols.map((k) =>
     `<th class="${COLS[k].r ? 'r' : ''}" data-action="sort" data-val="${k}" aria-sort="${sk === k ? (sd > 0 ? 'ascending' : 'descending') : 'none'}">${COLS[k].label}${sk === k ? `<span class="arrow">${sd > 0 ? '↑' : '↓'}</span>` : ''}</th>`).join('');
@@ -844,7 +873,7 @@ function table(rows, page, title, hint = 'Clique na linha para ver os detalhes d
       ${open ? `<tr class="detail"><td colspan="${cols.length + 1}">${detailHtml(r)}</td></tr>` : ''}`;
   }).join('') : `<tr><td colspan="${cols.length + 1}" class="empty">Nenhuma homologação com esses filtros.</td></tr>`;
 
-  const valorSel = sel ? ` · ${money(sumMoney(ordered))}` : '';
+  const valorSel = sel && canValores() ? ` · ${money(sumMoney(ordered))}` : '';
   return `<section class="card table-card" id="tabela">
     <div class="table-top"><h2>${title}<span class="c">${ordered.length}${valorSel}</span>${info(hint)}</h2></div>
     ${tabs ? `<div class="table-tools">${tabs}</div>` : ''}
@@ -1032,6 +1061,7 @@ function chartFluxo(rowsAll, weeks = 12) {
 }
 
 function valueCard(rows) {
+  if (!canValores()) return '';
   const modes = { abertas: 'Abertas', convertidas: 'Ganhas', perdidas: 'Perdidas', todas: 'Todas' };
   const pick = {
     abertas: rows.filter((r) => r.aberta),
@@ -1053,6 +1083,7 @@ function valueCard(rows) {
 }
 
 function convCard(rows) {
+  if (!canValores()) return '';
   const conv = rows.filter((r) => r.desfecho === 'convertido');
   const perd = rows.filter((r) => r.desfecho === 'perdido');
   const vc = sumMoney(conv), vp = sumMoney(perd);
@@ -1104,7 +1135,7 @@ function pageGeral() {
     ${devolverKpi(noPeriod)}
   </div>
   <div class="kpi-section">Resultado comercial</div>
-  <div class="kpi-grid">
+  <div class="kpi-grid${canValores() ? '' : ' cols-2'}">
     ${valueCard(rows)}
     ${convCard(rows)}
     ${kpi({ label: 'Aprovação pelo cliente', icon: 'percent', color: 'var(--s-ok)', value: pct(aprov.length, comRes.length), href: '#concluidas',
@@ -1229,11 +1260,11 @@ function pageVencidas() {
     return { key: null, label: l, total: rs.length, segs: [{ v: rs.length, color: 'var(--s-late)', label: l }], tipRows: [['Valor', money(sumMoney(rs))]] };
   });
   return `
-  <div class="kpi-grid">
+  <div class="kpi-grid${canValores() ? '' : ' cols-3'}">
     ${kpi({ label: 'Vencidas', icon: 'alert', color: 'var(--s-late)', value: rows.length,
       tipHtml: tipCard({ head: 'Vencidas', color: SIT.vencida.color, rule: 'Passaram da Data Limite sem resultado, ou o fluxo gravou “Sem retorno/Vencida”.' }) })}
-    ${kpi({ label: 'Valor em risco', icon: 'coins', color: 'var(--s-late)', value: money(sumMoney(rows)), valueCls: 'money',
-      tipHtml: tipCard({ head: 'Valor em risco', rule: 'Soma do campo Valor das homologações vencidas.' }) })}
+    ${canValores() ? kpi({ label: 'Valor em risco', icon: 'coins', color: 'var(--s-late)', value: money(sumMoney(rows)), valueCls: 'money',
+      tipHtml: tipCard({ head: 'Valor em risco', rule: 'Soma do campo Valor das homologações vencidas.' }) }) : ''}
     ${kpi({ label: 'Atraso médio', icon: 'timer', value: atrasoMedio != null ? `${atrasoMedio} dias` : '—',
       tipHtml: tipCard({ head: 'Atraso médio', rows: [['Consideradas', comAtraso.length]], rule: 'Média de dias desde a Data Limite.' }) })}
     ${kpi({ label: 'Passaram do encerramento', icon: 'calendarX', color: 'var(--s-late)', value: passouEnc.length,
@@ -1258,7 +1289,7 @@ function reprovTable(list) {
   const total = list.length, max = Math.max(1, ...groups.map((g) => g.rows.length));
   const body = groups.map((g) => {
     const open = state.openRep.has(g.key), n = g.rows.length;
-    const sub = open ? `<tr class="detail"><td colspan="7"><div class="rep-sub"><table>
+    const sub = open ? `<tr class="detail"><td colspan="${canValores() ? 7 : 6}"><div class="rep-sub"><table>
         <thead><tr><th>Card</th><th>Motivo da reprovação</th><th>Data</th></tr></thead>
         <tbody>${g.rows.map((r) => `<tr>
           <td><a class="t-link" href="${dealUrl(r.id)}" target="_blank" rel="noopener" data-action="bitrix" data-val="${r.id}" title="Abrir no Bitrix24"><span class="tl">${esc(r.title)}</span>${ic('external')}</a></td>
@@ -1269,12 +1300,12 @@ function reprovTable(list) {
       <td class="rname">${esc(g.label)}</td>
       <td class="r"><span class="rbar"><i style="width:${Math.round((n / max) * 100)}%"></i></span><b>${n}</b></td>
       <td class="r">${pct(n, total)}</td>
-      <td class="r">${money(g.valor)}</td>
+      ${canValores() ? `<td class="r">${money(g.valor)}</td>` : ''}
       <td><span class="ell" style="max-width:260px" title="${esc(g.top)}">${g.top ? esc(g.top) : '<span class="muted">Sem motivo informado</span>'}</span></td>
       <td>${fmtD(g.last)}</td></tr>${sub}`;
   }).join('');
   return `<div class="table-wrap rep-table"><table>
-    <thead><tr><th class="nosort" style="width:34px"></th><th>Responsável</th><th class="r">Reprovações</th><th class="r">% do total</th><th class="r">Valor reprovado</th><th>Motivo mais comum</th><th>Última reprovação</th></tr></thead>
+    <thead><tr><th class="nosort" style="width:34px"></th><th>Responsável</th><th class="r">Reprovações</th><th class="r">% do total</th>${canValores() ? '<th class="r">Valor reprovado</th>' : ''}<th>Motivo mais comum</th><th>Última reprovação</th></tr></thead>
     <tbody>${body}</tbody></table></div>`;
 }
 
@@ -1297,16 +1328,16 @@ function pageConcluidas() {
   }).sort((a, b) => b.total - a.total);
 
   return `
-  <div class="kpi-grid cols-5">
+  <div class="kpi-grid ${canValores() ? 'cols-5' : 'cols-3'}">
     ${kpi({ label: 'Concluídas', icon: 'flag', color: 'var(--s-done)', value: rows.length,
       tipHtml: tipCard({ head: 'Concluídas', rows: [['Aprovadas', aprov.length, 'var(--s-ok)'], ['Não aprovadas', nao.length, 'var(--s-late)']], rule: 'Resultado Aprovada ou Não aprovada.' }) })}
     ${kpi({ label: 'Aprovação pelo cliente', icon: 'percent', color: 'var(--s-ok)', value: pct(aprov.length, rows.length),
       tipHtml: tipCard({ head: 'Aprovação pelo cliente', bar: [[aprov.length, 'var(--s-ok)'], [nao.length, 'var(--s-late)']],
         rows: [['Aprovadas', aprov.length, 'var(--s-ok)'], ['Não aprovadas', nao.length, 'var(--s-late)']] }) })}
-    ${kpi({ label: 'Valor aprovado', icon: 'coins', color: 'var(--s-ok)', value: money(vc), valueCls: 'money',
+    ${canValores() ? `${kpi({ label: 'Valor aprovado', icon: 'coins', color: 'var(--s-ok)', value: money(vc), valueCls: 'money',
       tipHtml: tipCard({ head: 'Valor aprovado', rows: [['Homologações', aprov.length]], rule: 'Segue para proposta comercial.' }) })}
     ${kpi({ label: 'Valor não aprovado', icon: 'coins', color: 'var(--s-late)', value: money(vn), valueCls: 'money',
-      tipHtml: tipCard({ head: 'Valor não aprovado', rows: [['Homologações', nao.length]], rule: 'Não aprovadas pelo cliente.' }) })}
+      tipHtml: tipCard({ head: 'Valor não aprovado', rows: [['Homologações', nao.length]], rule: 'Não aprovadas pelo cliente.' }) })}` : ''}
     ${tempoMedioKpi(rows, noPeriod, { label: 'Tempo médio' })}
   </div>
   <div class="charts">
@@ -1323,12 +1354,169 @@ function pageConcluidas() {
   ${table(rows, 'concluidas', 'Homologações concluídas')}`;
 }
 
+// ============================================================ calendário de prazos
+const CAL_KIND = {
+  limite: { label: 'Data limite',  color: 'var(--s-warn)', icon: 'clock' },
+  enc:    { label: 'Encerramento', color: 'var(--s-late)', icon: 'calendarX' },
+};
+const quando = (d) => { const n = days(d, today); return n === 0 ? 'hoje' : n === 1 ? 'amanhã' : n < 0 ? `há ${plural(-n, 'dia', 'dias')}` : `em ${n} dias`; };
+
+function calEvents(rows) {
+  const ev = [];
+  rows.forEach((r) => {
+    if (!r.isHml) return;
+    if (EM_ANDAMENTO.includes(r.sit) && r.limit && r.limit >= today) ev.push({ r, d: r.limit, kind: 'limite' });
+    else if (r.sit === 'vencida' && r.enc && r.enc >= today) ev.push({ r, d: r.enc, kind: 'enc' });
+  });
+  const pr = { alta: 0, media: 1, baixa: 2 };
+  return ev.sort((a, b) => a.d - b.d || (a.kind === b.kind ? 0 : a.kind === 'enc' ? -1 : 1) || (pr[a.r.prio] ?? 3) - (pr[b.r.prio] ?? 3) || (b.r.valor || 0) - (a.r.valor || 0));
+}
+const calBase = () => hml(filterRows(state.rows, { skipPeriod: true, skipSit: true }));
+
+// item da agenda / do dia
+function calItem(e) {
+  const k = CAL_KIND[e.kind], r = e.r;
+  return `<div class="aitem cal-item" data-action="bitrix" data-val="${r.id}" tabindex="0" role="button">
+    <span class="pill-ico" style="color:${k.color};background:color-mix(in srgb, ${k.color} 14%, transparent)">${ic(k.icon)}</span>
+    <span style="min-width:0"><a class="t-link" href="${dealUrl(r.id)}" target="_blank" rel="noopener" data-action="bitrix" data-val="${r.id}">${esc(r.title)}${ic('external')}</a>
+      <div class="s">${esc(r.company || 'Sem empresa')} · ${esc(r.resp)}${r.prio === 'alta' ? ' · <b class="late">Prioridade alta</b>' : ''}${r.prorrog === 'aprovada' ? ' · prorrogada' : ''}</div></span>
+    <span class="d">${money(r.valor)}<small>${k.label}</small></span></div>`;
+}
+
+function calSide(evs) {
+  const sel = state.cal.day ? parseD(state.cal.day) : null;
+  if (sel) {
+    const l = evs.filter((e) => +e.d === +sel);
+    const wd = WD_LONG[(sel.getDay() + 6) % 7];
+    return `<div class="cal-side-head">
+        <div><h2>${wd[0].toUpperCase() + wd.slice(1)}, ${dm(sel)}</h2><p>${quando(sel)} · ${plural(l.length, 'prazo', 'prazos')}${l.length ? ` · ${money(sumMoney(l.map((e) => e.r)))}` : ''}</p></div>
+        <button class="icon-btn sm" data-action="calDay" data-val="${state.cal.day}" aria-label="Voltar para a agenda" title="Voltar para a agenda">${ic('x')}</button></div>
+      ${l.length ? `<div class="alist">${l.map(calItem).join('')}</div>` : '<div class="empty">Nenhum prazo neste dia.</div>'}`;
+  }
+  // agenda: os próximos 14 dias, agrupados por dia
+  const lim = addDays(today, 13);
+  const prox = evs.filter((e) => e.d <= lim);
+  const groups = groupBy(prox, (e) => +e.d, (e) => e.d).sort((a, b) => a.key - b.key);
+  return `<div class="cal-side-head"><div><h2>Próximos 14 dias</h2><p>${plural(prox.length, 'prazo', 'prazos')}${prox.length ? ` · ${money(sumMoney(prox.map((e) => e.r)))}` : ''}</p></div></div>
+    ${groups.length ? groups.map((g) => {
+      const d = g.label, wd = WD[(d.getDay() + 6) % 7];
+      return `<div class="cal-g"><button class="cal-g-h" data-action="calDay" data-val="${isoD(d)}"><b>${wd}, ${dm(d)}</b><span>${quando(d)}</span></button>
+        <div class="alist">${g.rows.map(calItem).join('')}</div></div>`;
+    }).join('') : '<div class="empty">Nenhum prazo nos próximos 14 dias. Semana tranquila.</div>'}`;
+}
+
+function pageCalendario() {
+  const base = calBase();
+  const all = calEvents(base);
+  const evs = state.cal.kind === 'all' ? all : all.filter((e) => e.kind === state.cal.kind);
+  const WEEKS = 5;
+  const mon0 = addDays(today, -((today.getDay() + 6) % 7));
+  const start = addDays(mon0, 7 * 4 * state.cal.off);
+  const end = addDays(start, 7 * WEEKS - 1);
+  const byDay = new Map();
+  evs.forEach((e) => { const k = +e.d; if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(e); });
+  const vis = evs.filter((e) => e.d >= start && e.d <= end);
+  const maxDay = Math.max(1, ...[...byDay.entries()].filter(([k]) => k >= +start && k <= +end).map(([, l]) => l.length));
+
+  // semanas: total, valor e a mais cheia (só olha daqui pra frente)
+  const weeks = Array.from({ length: WEEKS }, (_, w) => {
+    const a = addDays(start, 7 * w), b = addDays(a, 6);
+    const l = evs.filter((e) => e.d >= a && e.d <= b);
+    return { a, b, l, n: l.length, v: sumMoney(l.map((e) => e.r)), alta: l.filter((e) => e.r.prio === 'alta').length };
+  });
+  const hot = weeks.reduce((m, w) => (w.n > (m?.n || 0) && w.b >= today ? w : m), null);
+
+  // KPIs (sempre a partir de hoje, independem da navegação)
+  const em = (n) => all.filter((e) => e.d <= addDays(today, n - 1));
+  const k7 = em(7), k30 = em(30);
+  const enc30 = k30.filter((e) => e.kind === 'enc');
+  const hojeL = all.filter((e) => +e.d === +today);
+  const allWeeks = Array.from({ length: 5 }, (_, w) => { const a = addDays(mon0, 7 * w), b = addDays(a, 6); return { a, b, l: all.filter((e) => e.d >= a && e.d <= b) }; });
+  const top = allWeeks.reduce((m, w) => (w.l.length > (m?.l.length || 0) ? w : m), null);
+  const vencidasAntes = base.filter((r) => r.sit === 'vencida' && !(r.enc && r.enc >= today)).length;
+
+  const cells = [];
+  for (let w = 0; w < WEEKS; w++) {
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(start, 7 * w + i);
+      const l = byDay.get(+d) || [];
+      const past = d < today, isToday = +d === +today, sel = state.cal.day === isoD(d);
+      const heat = l.length ? Math.round(7 + 21 * (l.length / maxDay)) : 0;
+      const hasEnc = l.some((e) => e.kind === 'enc');
+      const firstOfMonth = d.getDate() === 1 || (w === 0 && i === 0);
+      const t = l.length ? tip(tipCard({
+        head: [`${WD[i]}, ${dm(d)} · ${quando(d)}`, l.length],
+        rows: [...l.slice(0, 6).map((e) => [`${esc(e.r.company || e.r.title)}`, CAL_KIND[e.kind].label, CAL_KIND[e.kind].color]),
+          ...(l.length > 6 ? [[`+ ${l.length - 6} outros`, '']] : []), ['Valor', money(sumMoney(l.map((e) => e.r)))]],
+        rule: 'Clique para ver a lista do dia.',
+      })) : '';
+      cells.push(`<button class="cal-day${past ? ' past' : ''}${isToday ? ' today' : ''}${sel ? ' sel' : ''}${i >= 5 ? ' wkend' : ''}${l.length ? ' has' : ''}"
+        style="--heat:${heat}%" data-action="calDay" data-val="${isoD(d)}" ${t} ${l.length ? '' : 'tabindex="-1"'} aria-label="${dm(d)}: ${plural(l.length, 'prazo', 'prazos')}">
+        <span class="cd-top"><span class="cd-n">${d.getDate()}${firstOfMonth ? `<small>${MES[d.getMonth()]}</small>` : ''}</span>${isToday ? '<span class="cd-today">Hoje</span>' : ''}${l.length ? `<span class="cd-c${hasEnc ? ' enc' : ''}">${l.length}</span>` : ''}</span>
+        <span class="cd-ev">${l.slice(0, 2).map((e) => `<span class="cd-e"><i style="background:${CAL_KIND[e.kind].color}"></i><span>${esc(e.r.company || e.r.product)}</span></span>`).join('')}${l.length > 2 ? `<span class="cd-more">+${l.length - 2} ${l.length - 2 === 1 ? 'outro' : 'outros'}</span>` : ''}</span>
+      </button>`);
+    }
+    const wk = weeks[w];
+    const isHot = hot && wk === hot && wk.n > 1;
+    const t = tip(tipCard({
+      head: [`Semana ${dm(wk.a)} – ${dm(wk.b)}`, wk.n], color: isHot ? 'var(--s-late)' : null,
+      rows: [['Data limite', wk.l.filter((e) => e.kind === 'limite').length, CAL_KIND.limite.color], ['Encerramento', wk.l.filter((e) => e.kind === 'enc').length, CAL_KIND.enc.color],
+        ...(wk.alta ? [['Prioridade alta', wk.alta, 'var(--s-late)']] : []), ['Valor', money(wk.v)]],
+      rule: isHot ? 'Semana mais cheia da visão.' : '',
+    }));
+    cells.push(`<div class="cal-wk${isHot ? ' hot' : ''}${wk.n ? '' : ' zero'}" ${t}>${isHot ? `<span class="wk-hot">${ic('flame')}</span>` : ''}<b>${wk.n}</b><small>${wk.n === 1 ? 'prazo' : 'prazos'}</small></div>`);
+  }
+
+  const kindSeg = `<div class="seg mini">${[['all', 'Todos'], ['limite', 'Data limite'], ['enc', 'Encerramento']].map(([k, l]) =>
+    `<button class="${state.cal.kind === k ? 'on' : ''}" aria-pressed="${state.cal.kind === k}" data-action="calKind" data-val="${k}">${l}</button>`).join('')}</div>`;
+
+  return `
+  <div class="kpi-grid">
+    ${kpi({ label: 'Próximos 7 dias', icon: 'clock', color: 'var(--s-warn)', value: k7.length, money: money(sumMoney(k7.map((e) => e.r))),
+      tipHtml: tipCard({ head: 'Próximos 7 dias', rows: [['Hoje', hojeL.length], ['Data limite', k7.filter((e) => e.kind === 'limite').length, CAL_KIND.limite.color], ['Encerramento', k7.filter((e) => e.kind === 'enc').length, CAL_KIND.enc.color], ['Prioridade alta', k7.filter((e) => e.r.prio === 'alta').length]], rule: 'Prazos de hoje até daqui a 6 dias.' }) })}
+    ${kpi({ label: 'Próximos 30 dias', icon: 'calendar', color: 'var(--s-done)', value: k30.length, money: money(sumMoney(k30.map((e) => e.r))),
+      tipHtml: tipCard({ head: 'Próximos 30 dias', rows: [['Data limite', k30.filter((e) => e.kind === 'limite').length, CAL_KIND.limite.color], ['Encerramento', enc30.length, CAL_KIND.enc.color]] }) })}
+    ${kpi({ label: 'Semana mais cheia', icon: 'flame', color: 'var(--s-late)', value: top && top.l.length ? `${dm(top.a)} – ${dm(top.b)}` : '—', valueCls: 'money',
+      money: top && top.l.length ? `${plural(top.l.length, 'prazo', 'prazos')} · ${money(sumMoney(top.l.map((e) => e.r)))}` : 'Nenhum prazo nas próximas 5 semanas',
+      tipHtml: tipCard({ head: 'Semana mais cheia', rule: 'A semana (segunda a domingo) com mais prazos nas próximas 5 semanas.' }) })}
+    ${kpi({ label: 'Encerramentos em 30 dias', icon: 'calendarX', color: 'var(--s-late)', value: enc30.length, href: '#vencidas',
+      money: money(sumMoney(enc30.map((e) => e.r))),
+      tipHtml: tipCard({ head: 'Encerramentos em 30 dias', rows: [['Vencidas que já passaram do encerramento', vencidasAntes]], rule: 'Homologações vencidas: último dia para o GC registrar o resultado real.' }) })}
+  </div>
+  <div class="cal-wrap">
+    <section class="card cal-card">
+      <div class="cal-head">
+        <div class="cal-nav">
+          <button class="icon-btn sm" data-action="calNav" data-val="-1" aria-label="4 semanas antes" title="4 semanas antes">${ic('chevLeft')}</button>
+          <button class="btn sm${state.cal.off === 0 ? ' on' : ''}" data-action="calNav" data-val="0">Hoje</button>
+          <button class="icon-btn sm" data-action="calNav" data-val="1" aria-label="4 semanas depois" title="4 semanas depois">${ic('chevRight')}</button>
+          <h2>${dm(start)} – ${dm(end)}${start.getFullYear() !== end.getFullYear() || end.getFullYear() !== today.getFullYear() ? ` ${end.getFullYear()}` : ''}</h2>
+          ${info('Cada homologação aparece uma vez, no próximo prazo dela. Em andamento: a Data Limite. Vencida: a Data limite para encerramento, que é o último dia para o GC registrar o resultado real. Quanto mais forte a cor do dia, mais prazos nele. Passe o mouse num dia para ver quem vence e clique para abrir a lista.')}
+        </div>
+        ${kindSeg}
+      </div>
+      <div class="cal-legend">
+        <span><i style="background:${CAL_KIND.limite.color}"></i>Data limite</span>
+        <span><i style="background:${CAL_KIND.enc.color}"></i>Encerramento (já vencida)</span>
+        <span class="cal-scale">menos<em></em>mais prazos</span>
+        ${vencidasAntes ? `<a class="cal-late" href="#vencidas">${ic('alert')}${plural(vencidasAntes, 'vencida já passou', 'vencidas já passaram')} do encerramento${ic('arrowRight')}</a>` : ''}
+      </div>
+      <div class="cal-grid" role="grid">
+        ${WD.map((d, i) => `<div class="cal-wd${i >= 5 ? ' wkend' : ''}">${d}</div>`).join('')}<div class="cal-wd r">Semana</div>
+        ${cells.join('')}
+      </div>
+      ${!vis.length ? '<div class="cal-empty">Nenhum prazo nestas 5 semanas com esses filtros.</div>' : ''}
+    </section>
+    <aside class="card cal-side">${calSide(evs)}</aside>
+  </div>`;
+}
+
 function pageAjuda() {
   const d = (t, x) => `<dt>${t}</dt><dd>${x}</dd>`;
   return `<div class="help">
     <article class="card"><h2>De onde vêm os dados</h2><dl>
       ${d('Base', `Negócios do pipeline <b>Testes (121)</b> que pediram aprovação ao GC ou têm Data de Início. Uma homologação = um negócio com <code>Data de Início da Homologação</code> preenchida.`)}
-      ${d('Permissões', 'O painel lê o CRM com o seu usuário. Você só vê os negócios que já vê no Bitrix24.')}
+      ${d('Permissões', 'O painel lê o CRM com o seu usuário. Você só vê os negócios que já vê no Bitrix24. Além disso, o administrador pode esconder páginas, valores e a exportação na tela Permissões.')}
       ${d('Período', 'Filtra pela Data de Início. Para solicitações que ainda não começaram, usa a Data da decisão do GC ou a data em que o card entrou na etapa.')}
       ${d('Valor', 'Campo Valor do negócio.')}
       ${d('Atualização', 'Os dias e situações são calculados na hora em que o painel carrega, com a mesma regra dos campos “Dias restantes” e “Status do prazo”.')}
@@ -1368,12 +1556,452 @@ function pageAjuda() {
   </div>`;
 }
 
+// ============================================================ acesso: permissões e configurações
+// Ficam salvas no próprio portal (app.option): qualquer usuário lê, só administrador do Bitrix24 grava.
+// Isto só esconde páginas e informações do painel. Os negócios continuam vindo com a permissão de CRM de quem abriu.
+const VIEW_PAGES = ['geral', 'andamento', 'vencidas', 'concluidas', 'calendario'];
+const ADMIN_PAGES = ['config', 'permissoes'];
+const NO_DATA_PAGES = ['ajuda', 'config', 'permissoes', 'semacesso'];   // páginas sem filtros nem exportação
+const EXTRAS = {
+  valores:  { label: 'Valores (R$)', icon: 'coins', hint: 'Sem esta opção os valores em R$ ficam ocultos e os cards de valor somem.' },
+  exportar: { label: 'Exportar', icon: 'download', hint: 'Mostra o botão Exportar (CSV) no topo.' },
+};
+const OPT_KEYS = { acl: 'dashAcl', settings: 'dashSettings' };
+const LS_DEMO_OPT = 'dashHml.demoOptions';   // modo demonstração: as opções ficam neste navegador
+const SETTINGS_DEFAULT = { proximoDias: 15, trendWin: 30, pageSize: 10, home: 'geral' };
+const DEMO_USERS = { 21: 'Patrícia Gomes', 22: 'Diego Martins', 23: 'Larissa Couto', 24: 'Bruno Teixeira', 25: 'Marina Albuquerque' };
+
+const fullRule = () => ({ pages: [...VIEW_PAGES], valores: true, exportar: true });
+const ACC = {
+  ready: false, admin: false,
+  me: { id: '', name: '' },
+  acl: { def: fullRule(), users: {}, updatedAt: '', updatedBy: '' },
+  settings: { ...SETTINGS_DEFAULT, updatedAt: '', updatedBy: '' },
+  preview: null,     // administrador vendo o painel como outra pessoa: 'def' ou o id do usuário
+};
+let homePending = true;   // abriu sem #página: vai para a página inicial configurada
+
+const lsNum = (k) => { try { return +localStorage.getItem(k) || 0; } catch (e) { return 0; } };
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const parseOpt = (v) => { if (typeof v !== 'string') return v; try { return JSON.parse(v); } catch (e) { return null; } };
+const initials = (n) => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+const fmtDT = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : `${d.toLocaleDateString('pt-BR')} às ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`; };
+
+function normRule(r, base = fullRule()) {
+  const x = r && typeof r === 'object' ? r : base;
+  return {
+    pages: Array.isArray(x.pages) ? VIEW_PAGES.filter((p) => x.pages.includes(p)) : [...base.pages],
+    valores: x.valores != null ? !!x.valores : base.valores,
+    exportar: x.exportar != null ? !!x.exportar : base.exportar,
+  };
+}
+function normAcl(raw) {
+  const a = parseOpt(raw) || {};
+  const users = {};
+  Object.entries(a.users || {}).forEach(([id, u]) => {
+    if (/^\w+$/.test(id)) users[id] = { name: String(u?.name || `Usuário ${id}`), ...normRule(u) };
+  });
+  return { def: normRule(a.def), users, updatedAt: String(a.updatedAt || ''), updatedBy: String(a.updatedBy || '') };
+}
+function normSettings(raw) {
+  const s = parseOpt(raw) || {};
+  const d = +s.proximoDias;
+  return {
+    proximoDias: Number.isInteger(d) && d >= 1 && d <= 90 ? d : SETTINGS_DEFAULT.proximoDias,
+    trendWin: CFG.TREND_WINDOWS.includes(+s.trendWin) ? +s.trendWin : SETTINGS_DEFAULT.trendWin,
+    pageSize: PAGE_SIZES.includes(+s.pageSize) ? +s.pageSize : SETTINGS_DEFAULT.pageSize,
+    home: VIEW_PAGES.includes(s.home) ? s.home : SETTINGS_DEFAULT.home,
+    updatedAt: String(s.updatedAt || ''), updatedBy: String(s.updatedBy || ''),
+  };
+}
+// comparação sem a data/autor da última alteração e sem depender da ordem das chaves
+const aclCore = (a) => JSON.stringify([a.def, Object.keys(a.users).sort().map((k) => [k, a.users[k].pages, a.users[k].valores, a.users[k].exportar])]);
+const cfgCore = (s) => JSON.stringify([+s.proximoDias, +s.trendWin, +s.pageSize, s.home]);
+const permDirty = () => !!state.permDraft && aclCore(state.permDraft) !== aclCore(ACC.acl);
+const cfgDirty = () => !!state.cfgDraft && cfgCore(state.cfgDraft) !== cfgCore(ACC.settings);
+
+// ---------- regra que vale agora
+function rule() {
+  if (ACC.preview) {
+    const acl = state.permDraft || ACC.acl;
+    return ACC.preview === 'def' ? acl.def : (acl.users[ACC.preview] || acl.def);
+  }
+  if (ACC.admin) return fullRule();
+  return ACC.acl.users[ACC.me.id] || ACC.acl.def;
+}
+const isAdminView = () => ACC.admin && !ACC.preview;
+const canValores = () => rule().valores;
+const canExport = () => ACC.ready && rule().exportar;
+function canPage(p) {
+  if (p === 'ajuda' || p === 'semacesso') return true;
+  if (ADMIN_PAGES.includes(p)) return isAdminView();
+  return rule().pages.includes(p);
+}
+function firstPage() {
+  const pages = rule().pages;
+  if (pages.includes(ACC.settings.home)) return ACC.settings.home;
+  return pages[0] || (isAdminView() ? 'permissoes' : 'semacesso');
+}
+function navTo(page) {
+  if (location.hash === `#${page}`) { state.page = page; render(); window.scrollTo(0, 0); } else location.hash = page;
+}
+
+// ---------- leitura e gravação no portal
+async function loadAccess() {
+  let opts = {};
+  if (state.demo) {
+    ACC.me = { id: 'demo', name: 'Você (demonstração)' };
+    ACC.admin = true;
+    try { opts = JSON.parse(localStorage.getItem(LS_DEMO_OPT) || '{}') || {}; } catch (e) { opts = {}; }
+  } else {
+    const r = await callBatch({ me: ['user.current', {}], admin: ['user.admin', {}], opt: ['app.option.get', {}] });
+    // sem conseguir ler as regras, o painel não abre (não libera tudo por engano)
+    if (r.opt == null) throw new Error('não foi possível ler as permissões do painel (app.option.get)');
+    const u = r.me || {};
+    ACC.me = { id: String(u.ID || ''), name: `${u.NAME || ''} ${u.LAST_NAME || ''}`.trim() || u.EMAIL || '' };
+    ACC.admin = r.admin === true || r.admin === 'true' || r.admin === 1 || r.admin === '1';
+    opts = r.opt && typeof r.opt === 'object' && !Array.isArray(r.opt) ? r.opt : {};
+  }
+  ACC.acl = normAcl(opts[OPT_KEYS.acl]);
+  ACC.settings = normSettings(opts[OPT_KEYS.settings]);
+  applySettings();
+  ACC.ready = true;
+}
+// padrões da empresa: valem para quem ainda não escolheu outra opção no próprio navegador
+function applySettings() {
+  CFG.PROXIMO_DIAS = ACC.settings.proximoDias;
+  if (!lsNum('dashHml.trendWin')) state.trendWin = ACC.settings.trendWin;
+  if (!lsNum('dashHml.pageSize')) state.pageSize = ACC.settings.pageSize;
+}
+async function saveOptions(patch) {
+  const enc = Object.fromEntries(Object.entries(patch).map(([k, v]) => [OPT_KEYS[k], JSON.stringify(v)]));
+  if (state.demo) {
+    let cur = {};
+    try { cur = JSON.parse(localStorage.getItem(LS_DEMO_OPT) || '{}') || {}; } catch (e) { cur = {}; }
+    try { localStorage.setItem(LS_DEMO_OPT, JSON.stringify({ ...cur, ...enc })); } catch (e) { throw new Error('o navegador bloqueou o armazenamento'); }
+    return;
+  }
+  await call('app.option.set', { options: enc });   // o Bitrix só aceita de administrador
+}
+
+async function admSave(kind) {
+  if (!isAdminView() || state.saving) return;
+  state.saving = true; state.admMsg = null;
+  render({ keepFilters: true });
+  const stamp = { updatedAt: new Date().toISOString(), updatedBy: ACC.me.name || `Usuário ${ACC.me.id}` };
+  let reload = false;
+  try {
+    if (kind === 'perm') {
+      const acl = { ...normAcl(state.permDraft), ...stamp };
+      await saveOptions({ acl });
+      ACC.acl = normAcl(acl); state.permDraft = null;
+      state.admMsg = { ok: true, text: 'Permissões salvas. Cada pessoa vê a mudança na próxima vez que abrir o painel.' };
+    } else {
+      const settings = { ...normSettings(state.cfgDraft), ...stamp };
+      reload = settings.proximoDias !== ACC.settings.proximoDias;   // a situação de cada homologação muda
+      await saveOptions({ settings });
+      ACC.settings = normSettings(settings); state.cfgDraft = null;
+      applySettings();
+      state.admMsg = { ok: true, text: 'Configurações salvas.' };
+    }
+  } catch (err) {
+    state.admMsg = { ok: false, text: `Não foi possível salvar: ${err.message}` };
+  }
+  state.saving = false;
+  if (reload) await load(); else render({ keepFilters: true });
+}
+
+// ---------- busca de usuários (adicionar à lista de permissões)
+let usTimer, usSeq = 0;
+const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+async function findUsers(q) {
+  if (state.demo) {
+    const pool = new Map(Object.entries(DEMO_USERS));
+    state.rows.forEach((r) => { if (r.respId) pool.set(r.respId, r.resp); });
+    return [...pool].filter(([, n]) => fold(n).includes(fold(q))).slice(0, 8).map(([id, name]) => ({ id, name, sub: 'Usuário de demonstração' }));
+  }
+  const res = await call('user.search', { FIND: q });
+  return res.data().filter((u) => u.ACTIVE !== false && u.ACTIVE !== 'N').slice(0, 8).map((u) => ({
+    id: String(u.ID),
+    name: `${u.NAME || ''} ${u.LAST_NAME || ''}`.trim() || u.EMAIL || `Usuário ${u.ID}`,
+    sub: u.WORK_POSITION || u.EMAIL || '',
+  }));
+}
+function queueUserSearch() {
+  clearTimeout(usTimer);
+  const q = state.us.q.trim();
+  usSeq++;
+  if (q.length < 2) { state.us.busy = false; state.us.res = []; paintUs(); return; }
+  state.us.busy = true; paintUs();
+  const seq = usSeq;
+  usTimer = setTimeout(async () => {
+    let res;
+    try { res = await findUsers(q); } catch (e) { res = null; }
+    if (seq !== usSeq) return;
+    state.us.busy = false; state.us.res = res; paintUs();
+  }, 260);
+}
+function usList() {
+  const { q, busy, res } = state.us;
+  if (q.trim().length < 2) return '<div class="us-msg">Digite pelo menos 2 letras do nome.</div>';
+  if (busy) return '<div class="us-msg">Buscando…</div>';
+  if (res == null) return '<div class="us-msg">Não foi possível buscar usuários agora.</div>';
+  if (!res.length) return '<div class="us-msg">Ninguém encontrado com esse nome.</div>';
+  const d = state.permDraft || ACC.acl;
+  return res.map((u) => {
+    const added = !!d.users[u.id];
+    const tag = added ? 'já está na lista' : u.id === ACC.me.id ? 'você' : '';
+    return `<button class="us-opt" data-action="permAdd" data-val="${esc(u.id)}" data-name="${esc(u.name)}" ${added ? 'disabled' : ''}>
+      <span class="av">${esc(initials(u.name))}</span><span class="us-n"><b>${esc(u.name)}</b>${u.sub ? `<small>${esc(u.sub)}</small>` : ''}</span>${tag ? `<span class="tag">${tag}</span>` : ''}</button>`;
+  }).join('');
+}
+function paintUs() {
+  const p = $('usPanel');
+  if (!p) return;
+  p.hidden = !state.us.open;
+  if (state.us.open) p.innerHTML = usList();
+}
+
+// ---------- barra de salvar (topo das duas telas)
+function admBar(kind) {
+  const dirty = kind === 'perm' ? permDirty() : cfgDirty();
+  const meta = kind === 'perm' ? ACC.acl : ACC.settings;
+  const m = state.admMsg;
+  let status;
+  if (state.saving) status = `<div class="adm-status"><span class="dot"></span>Salvando…</div>`;
+  else if (dirty) status = `<div class="adm-status"><span class="dot"></span>Alterações não salvas</div>`;
+  else if (m) status = `<div class="adm-status${m.ok ? '' : ' err'}">${ic(m.ok ? 'check' : 'alert')}<span>${esc(m.text)}</span></div>`;
+  else status = `<div class="adm-status">${ic('check')}<span>${meta.updatedAt ? `Última alteração por ${esc(meta.updatedBy)} em ${fmtDT(meta.updatedAt)}` : 'Usando o padrão: nada foi alterado ainda'}</span></div>`;
+  return `<div class="adm-bar${dirty ? ' dirty' : ''}" id="admBar">${status}
+    <div class="adm-acts">
+      <button class="btn ghost" data-action="admDiscard" data-val="${kind}" ${dirty && !state.saving ? '' : 'disabled'}>Descartar</button>
+      <button class="btn primary" data-action="admSave" data-val="${kind}" ${dirty && !state.saving ? '' : 'disabled'}>${state.saving ? 'Salvando…' : 'Salvar'}</button>
+    </div></div>`;
+}
+function paintAdmBar(kind) {
+  const el = $('admBar');
+  if (el) el.outerHTML = admBar(kind);
+  renderNav();
+}
+
+// ---------- página: Permissões
+const hasPerm = (r, k) => (VIEW_PAGES.includes(k) ? r.pages.includes(k) : !!r[k]);
+function setPerm(r, k, on) {
+  if (VIEW_PAGES.includes(k)) {
+    const s = new Set(r.pages);
+    if (on) s.add(k); else s.delete(k);
+    r.pages = VIEW_PAGES.filter((p) => s.has(p));
+  } else r[k] = on;
+}
+function ruleSummary(r, prefix = '') {
+  if (!r.pages.length) return `<small class="warn">${prefix}Sem acesso a nenhuma página</small>`;
+  const parts = [r.pages.length === VIEW_PAGES.length ? 'Todas as páginas' : plural(r.pages.length, 'página', 'páginas')];
+  if (!r.valores) parts.push('sem valores');
+  if (!r.exportar) parts.push('sem exportar');
+  return `<small>${prefix}${parts.join(' · ')}</small>`;
+}
+function pagePermissoes() {
+  if (!state.permDraft) state.permDraft = clone(ACC.acl);
+  const d = state.permDraft;
+  const ids = Object.keys(d.users).sort((a, b) => d.users[a].name.localeCompare(d.users[b].name, 'pt-BR'));
+  const cols = [...VIEW_PAGES.map((p) => [p, PAGES[p].title, PAGES[p].icon]), ...Object.entries(EXTRAS).map(([k, x]) => [k, x.label, x.icon])];
+  const all = [d.def, ...ids.map((id) => d.users[id])];
+
+  const head = cols.map(([k, l, i]) => {
+    const on = all.every((r) => hasPerm(r, k));
+    return `<th class="c"><button class="colbtn" data-action="permCol" data-val="${k}" title="${on ? 'Desmarcar' : 'Marcar'} para todos${EXTRAS[k] ? `. ${EXTRAS[k].hint}` : ''}">${ic(i)}<span>${l}</span></button></th>`;
+  }).join('');
+  const box = (id, name, r, k, label) => `<td class="c"><label class="pchk"><input type="checkbox" data-perm="${esc(id)}" data-key="${k}" ${hasPerm(r, k) ? 'checked' : ''} aria-label="${esc(label)}: ${esc(name)}"><span>${ic('check')}</span></label></td>`;
+  const row = (id, name, sub, r, avatar) => `<tr>
+    <td><div class="pu">${avatar}<div><b>${esc(name)}</b>${sub}</div></div></td>
+    ${cols.map(([k, l]) => box(id, name, r, k, l)).join('')}
+    <td class="r acts">
+      <button class="icon-btn sm" data-action="previewAs" data-val="${esc(id)}" title="Ver o painel como ${esc(name)}" aria-label="Ver o painel como ${esc(name)}">${ic('eye')}</button>
+      ${id !== 'def' ? `<button class="icon-btn sm danger" data-action="permRemove" data-val="${esc(id)}" title="Tirar ${esc(name)} da lista (passa a seguir “Todos os outros”)" aria-label="Remover ${esc(name)}">${ic('trash')}</button>` : '<span class="icon-sp"></span>'}
+    </td></tr>`;
+
+  const locked = `<tr class="locked">
+    <td><div class="pu"><span class="av lock">${ic('lock')}</span><div><b>Administradores do Bitrix24</b><small>Sempre veem tudo e são os únicos que alteram estas telas</small></div></div></td>
+    ${cols.map(() => '<td class="c"><label class="pchk"><input type="checkbox" checked disabled aria-hidden="true" tabindex="-1"><span>' + ic('check') + '</span></label></td>').join('')}
+    <td></td></tr>`;
+
+  return `<div class="adm">
+    ${admBar('perm')}
+    <section class="card adm-intro">
+      <div>${ic('shieldCheck')}<p><b>Só esconde, não libera</b>O painel continua lendo o CRM com o usuário de quem abriu. Aqui você esconde páginas e informações; ninguém passa a ver negócios que não vê no Bitrix24.</p></div>
+      <div>${ic('users')}<p><b>Regra por pessoa</b>Quem estiver na lista segue a própria linha. Todo o resto segue “Todos os outros usuários”.</p></div>
+      <div>${ic('eye')}<p><b>Teste antes de salvar</b>No olho de cada linha você vê o painel como aquela pessoa, já com as alterações ainda não salvas.</p></div>
+    </section>
+    <section class="card perm-card">
+      <div class="perm-head">
+        <div><h2>Quem pode ver o quê</h2><p>${ids.length ? `${plural(ids.length, 'pessoa', 'pessoas')} com regra própria` : 'Nenhuma pessoa com regra própria ainda'}. Clique no título de uma coluna para marcar ou desmarcar todos.</p></div>
+        <div class="us" id="us">
+          <div class="us-box">${ic('plus')}<input class="control" id="usSearch" placeholder="Adicionar pessoa pelo nome" autocomplete="off" value="${esc(state.us.q)}" aria-label="Buscar usuário para adicionar" aria-controls="usPanel"></div>
+          <div class="us-panel" id="usPanel" ${state.us.open ? '' : 'hidden'}>${state.us.open ? usList() : ''}</div>
+        </div>
+      </div>
+      <div class="perm-wrap"><table class="perm">
+        <thead>
+          <tr class="grp"><th></th><th class="c" colspan="${VIEW_PAGES.length}">Páginas</th><th class="c" colspan="${Object.keys(EXTRAS).length}">Informações</th><th></th></tr>
+          <tr><th>Usuário</th>${head}<th></th></tr>
+        </thead>
+        <tbody>
+          ${locked}
+          ${row('def', 'Todos os outros usuários', ruleSummary(d.def, 'Quem não está na lista · '), d.def, `<span class="av all">${ic('users')}</span>`)}
+          ${ids.map((id) => row(id, d.users[id].name, ruleSummary(d.users[id]), d.users[id], `<span class="av">${esc(initials(d.users[id].name))}</span>`)).join('')}
+        </tbody>
+      </table></div>
+      ${ids.length ? '' : '<p class="perm-empty">Para dar um acesso diferente a alguém, busque a pessoa no campo acima. Ela entra na lista com as mesmas opções de “Todos os outros usuários”.</p>'}
+    </section>
+  </div>`;
+}
+
+// ---------- página: Configurações
+function pageConfig() {
+  if (!state.cfgDraft) state.cfgDraft = clone(ACC.settings);
+  const s = state.cfgDraft;
+  const sel = (key, opts) => `<select class="control" data-cfg="${key}">${opts.map(([v, l]) => `<option value="${v}" ${String(s[key]) === String(v) ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  const theme = document.documentElement.dataset.theme || 'dark';
+  const local = ['dashHml.trendWin', 'dashHml.pageSize'].some((k) => lsNum(k));
+  const portal = state.demo ? 'Modo demonstração' : CFG.PORTAL.replace(/^https?:\/\//, '');
+  return `<div class="adm">
+    ${admBar('cfg')}
+    <div class="cfg-grid">
+      <article class="card cfg">
+        <h2>${ic('clock')}Prazos</h2>
+        <div class="cfg-row"><div><b>Próximo do vencimento</b><p>A homologação fica “Próxima do vencimento” quando faltam até este número de dias para a Data Limite. Antes disso, fica “Em dia”.</p></div>
+          <div class="num"><input type="number" class="control" min="1" max="90" step="1" inputmode="numeric" data-cfg="proximoDias" value="${esc(s.proximoDias)}" aria-label="Dias para próximo do vencimento"><span>dias</span></div></div>
+        ${+s.proximoDias !== 15 ? `<div class="cfg-warn">${ic('alert')}<span>O campo “Status do prazo da homologação” no Bitrix24 usa 15 dias. Com outro número, o painel e o campo deixam de bater.</span></div>` : ''}
+      </article>
+      <article class="card cfg">
+        <h2>${ic('sliders')}Padrões do painel</h2>
+        <div class="cfg-row"><div><b>Página inicial</b><p>Onde o painel abre. Se a pessoa não tiver acesso a ela, abre na primeira página liberada.</p></div>
+          ${sel('home', VIEW_PAGES.map((p) => [p, PAGES[p].title]))}</div>
+        <div class="cfg-row"><div><b>Comparar tendência com</b><p>Janela das setas de tendência na Visão geral.</p></div>
+          ${sel('trendWin', CFG.TREND_WINDOWS.map((w) => [w, `${w} dias atrás`]))}</div>
+        <div class="cfg-row"><div><b>Linhas por tabela</b><p>Quantas homologações cada tabela mostra por página.</p></div>
+          ${sel('pageSize', PAGE_SIZES.map((n) => [n, `${n} linhas`]))}</div>
+        <p class="cfg-note">Valem para todo mundo que ainda não escolheu outra opção no próprio navegador.</p>
+      </article>
+      <article class="card cfg">
+        <h2>${ic('sun')}Neste navegador</h2>
+        <div class="cfg-row"><div><b>Tema</b><p>Só para você, salvo neste navegador.</p></div>
+          <div class="seg mini">${[['dark', 'Escuro', 'moon'], ['light', 'Claro', 'sun']].map(([v, l, i]) =>
+            `<button class="${theme === v ? 'on' : ''}" aria-pressed="${theme === v}" data-action="theme" data-val="${v}">${ic(i)}${l}</button>`).join('')}</div></div>
+        <div class="cfg-row"><div><b>Suas escolhas</b><p>${local ? 'Você escolheu comparação ou linhas por tabela diferentes do padrão neste navegador.' : 'Você está usando os padrões do painel.'}</p></div>
+          <button class="btn" data-action="resetLocal" ${local ? '' : 'disabled'}>${ic('rotate')}Voltar ao padrão</button></div>
+      </article>
+      <article class="card cfg">
+        <h2>${ic('help')}Sobre esta instalação</h2>
+        <dl class="kv">
+          <dt>Portal</dt><dd>${esc(portal)}</dd>
+          <dt>Dados</dt><dd>Negócios do pipeline Testes (${CFG.PIPELINE})</dd>
+          <dt>Você</dt><dd>${esc(ACC.me.name || '—')} · ${ACC.admin ? 'administrador' : 'usuário'}</dd>
+          <dt>Onde fica salvo</dt><dd>${state.demo ? 'Neste navegador (demonstração)' : 'Nas opções do aplicativo, no próprio portal'}</dd>
+        </dl>
+      </article>
+    </div>
+  </div>`;
+}
+
+function pageSemAcesso() {
+  return `<section class="card noacc">${ic('lock')}
+    <h2>Você ainda não tem acesso às páginas do painel</h2>
+    <p>Peça a um administrador do Bitrix24 para liberar em Permissões. A página “Como calculamos” continua disponível.</p>
+    <a class="btn" href="#ajuda">${ic('help')}Como calculamos</a></section>`;
+}
+
+// faixa no topo quando o administrador está vendo o painel como outra pessoa
+function renderPreview() {
+  const b = $('previewBanner');
+  if (!b) return;
+  if (!ACC.preview) { b.hidden = true; b.innerHTML = ''; return; }
+  const acl = state.permDraft || ACC.acl;
+  const name = ACC.preview === 'def' ? 'Todos os outros usuários' : acl.users[ACC.preview]?.name || 'usuário';
+  b.hidden = false;
+  b.innerHTML = `${ic('eye')}<span>Você está vendo o painel como <b>${esc(name)}</b>${permDirty() ? ', com as alterações ainda não salvas' : ''}.</span>
+    <button class="btn sm" data-action="previewExit">${ic('chevLeft')}Voltar às permissões</button>`;
+}
+
+// eventos das telas de administração. Devolvem true quando trataram o evento.
+function admChange(e) {
+  const t = e.target;
+  if (t.dataset.perm != null) {
+    const d = state.permDraft; const id = t.dataset.perm; const k = t.dataset.key;
+    const r = id === 'def' ? d.def : d.users[id];
+    if (!r) return true;
+    setPerm(r, k, t.checked);
+    state.admMsg = null;
+    render({ keepFilters: true });
+    document.querySelector(`[data-perm="${CSS.escape(id)}"][data-key="${k}"]`)?.focus({ preventScroll: true });
+    return true;
+  }
+  if (t.dataset.cfg != null) {
+    const k = t.dataset.cfg;
+    if (k === 'home') state.cfgDraft.home = t.value;
+    else if (k === 'proximoDias') state.cfgDraft.proximoDias = Math.max(1, Math.min(90, Math.round(+t.value) || SETTINGS_DEFAULT.proximoDias));
+    else state.cfgDraft[k] = +t.value;
+    state.admMsg = null;
+    render({ keepFilters: true });
+    return true;
+  }
+  return false;
+}
+function admInput(e) {
+  const t = e.target;
+  if (t.id === 'usSearch') { state.us.q = t.value; state.us.open = true; queueUserSearch(); return true; }
+  if (t.dataset.cfg === 'proximoDias') {   // atualiza só a barra para não perder o foco enquanto digita
+    const v = Math.round(+t.value);
+    if (v >= 1 && v <= 90) { state.cfgDraft.proximoDias = v; state.admMsg = null; paintAdmBar('cfg'); }
+    return true;
+  }
+  return false;
+}
+function admClick(el) {
+  const v = el.dataset.val;
+  switch (el.dataset.action) {
+    case 'permCol': {
+      const d = state.permDraft; const all = [d.def, ...Object.values(d.users)];
+      const on = !all.every((r) => hasPerm(r, v));
+      all.forEach((r) => setPerm(r, v, on));
+      state.admMsg = null; render({ keepFilters: true }); return true;
+    }
+    case 'permAdd': {
+      if (!state.permDraft.users[v]) state.permDraft.users[v] = { name: el.dataset.name || `Usuário ${v}`, ...clone(state.permDraft.def) };
+      state.us = { q: '', res: [], busy: false, open: false };
+      state.admMsg = null; render({ keepFilters: true });
+      document.querySelector(`[data-perm="${CSS.escape(v)}"]`)?.closest('tr')?.classList.add('flash');
+      return true;
+    }
+    case 'permRemove': delete state.permDraft.users[v]; state.admMsg = null; render({ keepFilters: true }); return true;
+    case 'previewAs':
+      ACC.preview = v; state.us.open = false;
+      navTo(firstPage()); return true;
+    case 'previewExit': ACC.preview = null; navTo('permissoes'); return true;
+    case 'admSave': admSave(v); return true;
+    case 'admDiscard':
+      if (v === 'perm') state.permDraft = null; else state.cfgDraft = null;
+      state.admMsg = null; render({ keepFilters: true }); return true;
+    case 'theme': setTheme(v); render({ keepFilters: true }); return true;
+    case 'resetLocal':
+      try { ['dashHml.trendWin', 'dashHml.pageSize'].forEach((k) => localStorage.removeItem(k)); } catch (err) { /* sem storage */ }
+      state.trendWin = ACC.settings.trendWin; state.pageSize = ACC.settings.pageSize;
+      render({ keepFilters: true }); return true;
+    default: return false;
+  }
+}
+
 // ============================================================ shell (nav, filtros, header)
 function renderNav() {
   const rows = hml(filterRows(state.rows, { skipSit: true }));
   const n = { andamento: rows.filter((r) => EM_ANDAMENTO.includes(r.sit)).length, vencidas: rows.filter((r) => r.sit === 'vencida').length, concluidas: rows.filter((r) => r.sit === 'concluida').length };
   const link = (k) => `<a href="#${k}" class="${state.page === k ? 'active' : ''}" ${state.page === k ? 'aria-current="page"' : ''}>${ic(PAGES[k].icon)}${PAGES[k].title}${n[k] != null && state.rows.length ? `<span class="badge-n${k === 'vencidas' && n[k] ? ' alert' : ''}">${n[k]}</span>` : ''}</a>`;
-  $('nav').innerHTML = `${['geral', 'andamento', 'vencidas', 'concluidas'].map(link).join('')}<div class="nav-label">Ajuda</div>${link('ajuda')}`;
+  n.calendario = calEvents(calBase()).filter((e) => e.d <= addDays(today, 6)).length;
+  if (!ACC.ready) { $('nav').innerHTML = ''; return; }
+  const dirty = { permissoes: permDirty(), config: cfgDirty() };
+  const adm = (k) => `<a href="#${k}" class="${state.page === k ? 'active' : ''}" ${state.page === k ? 'aria-current="page"' : ''}>${ic(PAGES[k].icon)}${PAGES[k].title}${dirty[k] ? '<span class="dirty-dot" title="Alterações não salvas"></span>' : ''}</a>`;
+  $('nav').innerHTML = `${VIEW_PAGES.filter(canPage).map(link).join('')}<div class="nav-label">Ajuda</div>${link('ajuda')}`
+    + (isAdminView() ? `<div class="nav-label">Administração</div>${ADMIN_PAGES.map(adm).join('')}` : '');
 }
 
 function uniqOpts(fn) {
@@ -1415,14 +2043,15 @@ function renderFilters() {
     ['prod', 'Produto', state.f.prod ? prodLabel : ''], ['tipo', 'Tipo', state.f.tipo],
     ['sit', 'Situação', state.f.sit && SIT[state.f.sit] ? SIT[state.f.sit].label : ''],
   ].filter(([, , v]) => v);
-  const any = active.length || state.f.period !== 'all';
+  const any = active.length || (state.f.period !== 'all' && state.page !== 'calendario');
   const open = state.filtersOpen;
-  $('filters').hidden = state.page === 'ajuda';
+  $('filters').hidden = NO_DATA_PAGES.includes(state.page);
+  if ($('filters').hidden) { $('filters').innerHTML = ''; return; }
   $('filters').innerHTML = `
     <div class="f-main">
-      <select class="control" data-filter="period" aria-label="Período">
+      ${state.page === 'calendario' ? '' : `<select class="control" data-filter="period" aria-label="Período">
         ${PERIODS.map(([v, l]) => `<option value="${v}" ${state.f.period === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
-      ${custom}
+      ${custom}`}
       <button class="btn${open ? ' on' : ''}" data-action="filtersToggle" aria-expanded="${open}">${ic('sliders')}Filtros${active.length ? `<span class="f-count">${active.length}</span>` : ''}</button>
       ${any ? '<button class="btn ghost" data-action="clear">Limpar</button>' : ''}
     </div>
@@ -1440,16 +2069,24 @@ function renderFilters() {
     </div>` : ''}`;
 }
 
-const RENDER = { geral: pageGeral, andamento: pageAndamento, vencidas: pageVencidas, concluidas: pageConcluidas, ajuda: pageAjuda };
+const RENDER = { geral: pageGeral, andamento: pageAndamento, vencidas: pageVencidas, concluidas: pageConcluidas, calendario: pageCalendario, ajuda: pageAjuda,
+  config: pageConfig, permissoes: pagePermissoes, semacesso: pageSemAcesso };
+const SUBS = { ajuda: 'Regras usadas nos indicadores', calendario: 'Prazos das homologações abertas, a partir de hoje',
+  config: 'Regras e padrões do painel para toda a empresa', permissoes: 'Quem pode ver cada página e informação do painel', semacesso: '' };
 
 function render({ keepFilters = false } = {}) {
   TIPS = [];
   hideTip();
+  if (ACC.ready && !canPage(state.page)) { state.page = firstPage(); history.replaceState(null, '', `#${state.page}`); }
   renderNav();
+  renderPreview();
   if (!keepFilters) renderFilters();
+  $('btnCsv').hidden = !canExport() || NO_DATA_PAGES.includes(state.page);
   $('pageTitle').textContent = PAGES[state.page].title;
-  $('pageSub').textContent = state.page === 'ajuda' ? 'Regras usadas nos indicadores' : periodLabel();
-  if (!state.rows.length && !state.loadedAt) { $('page').innerHTML = '<div class="loading">Carregando dados do CRM…</div>'; return; }
+  $('pageSub').textContent = state.page in SUBS ? SUBS[state.page] : periodLabel();
+  if (state.page !== 'ajuda' && (!ACC.ready || (!NO_DATA_PAGES.includes(state.page) && !state.rows.length && !state.loadedAt))) {
+    $('page').innerHTML = '<div class="loading">Carregando dados do CRM…</div>'; return;
+  }
   $('page').innerHTML = RENDER[state.page]();
   if (state.funnelModal) renderFunnelBody();
   if (state.loadedAt) $('updated').textContent = `Atualizado às ${state.loadedAt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
@@ -1465,9 +2102,10 @@ function openDeal(id) {
 }
 
 function exportCsv() {
-  const page = state.page === 'ajuda' ? 'geral' : state.page;
+  if (!canExport()) return;
+  const page = NO_DATA_PAGES.includes(state.page) ? 'geral' : state.page;
   const all = hml(filterRows(state.rows));
-  const rows = sortRows({
+  const rows = page === 'calendario' ? calEvents(calBase()).map((e) => e.r) : sortRows({
     geral: all, andamento: all.filter((r) => EM_ANDAMENTO.includes(r.sit)),
     vencidas: all.filter((r) => r.sit === 'vencida'), concluidas: all.filter((r) => r.sit === 'concluida'),
   }[page], page);
@@ -1480,7 +2118,7 @@ function exportCsv() {
     ['Prorrogação', (r) => r.prorrogLabel], ['Resultado', (r) => r.resultLabel],
     ['Resultado registrado em', (r) => fmtD(r.resultDate)], ['Duração (dias)', (r) => r.duracao], ['Próxima ação', (r) => r.proxAcao],
     ['Devolução', (r) => r.recolh], ['Dias com a amostra pendente', (r) => (r.devolver ? r.diasDevolver : '')], ['Fase', (r) => r.stage], ['Valor', (r) => (+r.valor || 0).toFixed(2).replace('.', ',')],
-  ];
+  ].filter(([h]) => h !== 'Valor' || canValores());
   const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const csv = [cols.map(([h]) => cell(h)).join(';'), ...rows.map((r) => cols.map(([, fn]) => cell(fn(r) === '—' ? '' : fn(r))).join(';'))].join('\r\n');
   const a = document.createElement('a');
@@ -1498,8 +2136,11 @@ function setTheme(t) {
 
 function goPage() {
   closeFunnelModal();
-  const p = (location.hash || '#geral').slice(1);
-  const page = PAGES[p] ? p : 'geral';
+  const p = (location.hash || '').slice(1);
+  let page = PAGES[p] ? p : ACC.ready ? firstPage() : 'geral';
+  if (ACC.ready && !canPage(page)) page = firstPage();
+  if (p) homePending = false;
+  if (p && page !== p) history.replaceState(null, '', `#${page}`);   // página bloqueada ou inexistente: corrige o endereço
   if (page !== state.page) {
     state.page = page;
     const allowed = { geral: true, andamento: ['em_dia', 'proxima', 'sem_prazo'] }[page];
@@ -1566,6 +2207,7 @@ function bind() {
       document.getElementById('tabela')?.scrollIntoView({ block: 'nearest' });
       return;
     }
+    if (admChange(e)) return;
     const k = e.target.dataset.filter;
     if (!k) return;
     state.f[k] = e.target.value;
@@ -1574,7 +2216,8 @@ function bind() {
     render();
   });
   document.addEventListener('input', (e) => {
-    if (e.target.id === 'prodSearch') { state.combo.q = e.target.value; $('comboList').innerHTML = comboList(); }
+    if (e.target.id === 'prodSearch') { state.combo.q = e.target.value; $('comboList').innerHTML = comboList(); return; }
+    admInput(e);
   });
   document.addEventListener('click', (e) => {
     const sitLink = e.target.closest('[data-sitlink]');
@@ -1586,12 +2229,17 @@ function bind() {
     if (!e.target.closest('#stDrop')) closeStatusMenu();
     const el = e.target.closest('[data-action]');
     if (state.combo.open && !e.target.closest('#combo')) { state.combo.open = false; renderFilters(); }
+    if (state.us.open && !e.target.closest('#us')) { state.us.open = false; paintUs(); }
     if (!el) return;
+    if (admClick(el)) return;
     const v = el.dataset.val;
     switch (el.dataset.action) {
       case 'combo': state.combo.open = !state.combo.open; state.combo.q = ''; renderFilters(); if (state.combo.open) $('prodSearch')?.focus(); break;
       case 'funnelDetail': openFunnelModal(el); break;
       case 'fnClose': closeFunnelModal(); break;
+      case 'calNav': state.cal.off = +v === 0 ? 0 : state.cal.off + +v; state.cal.day = null; render({ keepFilters: true }); break;
+      case 'calDay': state.cal.day = state.cal.day === v ? null : v; render({ keepFilters: true }); break;
+      case 'calKind': state.cal.kind = v; render({ keepFilters: true }); break;
       case 'filtersToggle': state.filtersOpen = !state.filtersOpen; state.combo.open = false; renderFilters(); break;
       case 'unfilter': state.f[v] = ''; resetPg(); render(); break;
       case 'pickProd': state.f.prod = v; state.combo.open = false; resetPg(); render(); break;
@@ -1649,6 +2297,7 @@ function bind() {
       }
     }
     if (e.key === 'Escape' && state.combo.open) { state.combo.open = false; renderFilters(); }
+    if (e.key === 'Escape' && state.us.open) { state.us.open = false; paintUs(); }
     if (e.key === 'Escape' && $('stDrop')?.classList.contains('open')) { closeStatusMenu(); $('stDrop').querySelector('.st-btn').focus(); }
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('tr.row, div.aitem')) { e.preventDefault(); e.target.click(); }
   });
@@ -1679,7 +2328,10 @@ function bind() {
   };
   document.addEventListener('mousemove', (e) => showTip(e.target.closest('[data-tip]'), e.clientX, e.clientY));
   document.addEventListener('mouseleave', () => showTip(null));
-  document.addEventListener('focusin', (e) => { const el = e.target.closest('[data-tip]'); if (el) showTip(el); });
+  document.addEventListener('focusin', (e) => {
+    if (e.target.id === 'usSearch' && !state.us.open) { state.us.open = true; paintUs(); }
+    const el = e.target.closest('[data-tip]'); if (el) showTip(el);
+  });
   document.addEventListener('focusout', () => showTip(null));
   window.addEventListener('scroll', () => showTip(null), { passive: true });
   window.addEventListener('hashchange', goPage);
@@ -1696,7 +2348,21 @@ function fit() {
   syncSideProbe();
   if (state.demo || typeof BX24 === 'undefined') return;
   clearTimeout(fitTimer);
-  fitTimer = setTimeout(() => { try { BX24.fitWindow(); } catch (e) { /* fora do Bitrix */ } syncSideProbe(); }, 60);
+  fitTimer = setTimeout(() => {
+    // BX24.fitWindow() mede o scrollHeight, que nunca fica menor que a janela do próprio iframe: ele só estica, nunca
+    // encolhe (ao sair de uma página longa para uma curta sobrava espaço no fim). Por isso medimos a altura real do conteúdo.
+    try { BX24.resizeWindow(BX24.getScrollSize().scrollWidth, contentHeight()); } catch (e) {
+      try { BX24.fitWindow(); } catch (e2) { /* fora do Bitrix */ }
+    }
+    syncSideProbe();
+  }, 60);
+}
+function contentHeight() {
+  const y = window.scrollY;
+  let h = document.querySelector('.shell').getBoundingClientRect().bottom + y;
+  const m = $('fnModal');
+  if (!m.hidden) h = Math.max(h, m.querySelector('.modal-card').getBoundingClientRect().bottom + y + 16);
+  return Math.ceil(h);
 }
 
 // ============================================================ menu lateral fixo
@@ -1760,6 +2426,9 @@ async function load() {
   $('errorBox').innerHTML = '';
   $('updated').textContent = 'Atualizando…';
   try {
+    await loadAccess();
+    if (homePending) { homePending = false; state.page = firstPage(); }
+    render();   // menu já aparece com o que a pessoa pode ver enquanto os negócios carregam
     state.rows = state.demo ? DEMO.build(today, buildRow) : await loadFromBitrix();
     state.loadedAt = new Date();
     render();
@@ -1784,6 +2453,7 @@ function start() {
   bind();
   setTheme(document.documentElement.dataset.theme || 'dark');
   state.page = PAGES[(location.hash || '').slice(1)] ? location.hash.slice(1) : 'geral';
+  homePending = !PAGES[(location.hash || '').slice(1)];
   const inFrame = window.top !== window;
   state.demo = params.has('demo') || !inFrame || typeof BX24 === 'undefined';
   $('demoBanner').hidden = !state.demo;
