@@ -2352,7 +2352,7 @@ function fit() {
   fitTimer = setTimeout(() => {
     // BX24.fitWindow() mede o scrollHeight, que nunca fica menor que a janela do próprio iframe: ele só estica, nunca
     // encolhe (ao sair de uma página longa para uma curta sobrava espaço no fim). Por isso medimos a altura real do conteúdo.
-    try { BX24.resizeWindow('100%', contentHeight()); } catch (e) {
+    try { BX24.resizeWindow(BX24.getScrollSize().scrollWidth, contentHeight()); } catch (e) {
       try { BX24.fitWindow(); } catch (e2) { /* fora do Bitrix */ }
     }
     syncSideProbe();
@@ -2431,15 +2431,16 @@ window.addEventListener('resize', () => { syncSideProbe(); frameResized(); });
 // Para descobrir a altura visível: estica o iframe, mede com IntersectionObserver quanto dele aparece na tela
 // (funciona mesmo com o Bitrix em outro domínio) e encolhe para essa altura.
 const FRAME = { h: 0, w: 0, busy: false, timer: null };
-const resizeFrame = (h) => new Promise((resolve) => {
-  try { BX24.resizeWindow('100%', h, () => resolve()); } catch (e) { resolve(); }
+// o BX24.resizeWindow só entende número (texto como "100%" vira 100px): a largura é sempre em pixels
+const resizeFrame = (w, h) => new Promise((resolve) => {
+  try { BX24.resizeWindow(Math.round(w), Math.round(h), () => resolve()); } catch (e) { resolve(); }
   setTimeout(resolve, 600);   // garantia caso o callback não volte
 });
 const nextFrames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 function visibleRect() {
   return new Promise((resolve) => {
     const probe = document.createElement('div');
-    probe.style.cssText = 'position:absolute;left:0;top:0;width:2px;height:6000px;pointer-events:none;opacity:0';
+    probe.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:6000px;pointer-events:none;opacity:0';
     document.body.appendChild(probe);
     const io = new IntersectionObserver((entries) => {
       const e = entries[entries.length - 1];
@@ -2454,17 +2455,21 @@ async function setupFrame() {
   if (state.demo || typeof BX24 === 'undefined' || typeof IntersectionObserver === 'undefined' || FRAME.busy) return;
   FRAME.busy = true;
   try {
-    await resizeFrame(6000);
+    const w0 = Math.max(window.innerWidth, 320);   // largura atual: mantida na hora de esticar
+    await resizeFrame(w0, 6000);
     await nextFrames();
     const r = await visibleRect();
     const h = r ? Math.floor(r.height) : 0;
+    const w = r && r.width >= 320 ? Math.floor(r.width) : w0;   // largura realmente visível na janela do Bitrix
     if (h >= 300) {
-      FRAME.h = h; FRAME.w = window.innerWidth;
+      FRAME.h = h; FRAME.w = w;
       document.documentElement.classList.add('frame-fixed');
-      await resizeFrame(h);
+      await resizeFrame(w, h);
+      await nextFrames();
     } else {
       FRAME.h = 0;
       document.documentElement.classList.remove('frame-fixed');
+      await resizeFrame(w, Math.max(contentHeight(), 400));
     }
   } finally {
     FRAME.busy = false;
@@ -2474,7 +2479,7 @@ async function setupFrame() {
 }
 // janela do navegador mudou de tamanho: mede de novo (nossas próprias mudanças de altura não disparam)
 function frameResized() {
-  if (!FRAME.h || FRAME.busy || window.innerWidth === FRAME.w) return;
+  if (!FRAME.h || FRAME.busy || Math.abs(window.innerWidth - FRAME.w) < 3) return;
   clearTimeout(FRAME.timer);
   FRAME.timer = setTimeout(setupFrame, 350);
 }
