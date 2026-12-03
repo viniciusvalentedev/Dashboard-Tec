@@ -72,6 +72,11 @@ svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none;
 /* ---------- layout ---------- */
 .shell { display: grid; grid-template-columns: 228px minmax(0, 1fr); min-height: 100vh; }
 .side { background: var(--side); border-right: 1px solid var(--border); }
+/* dentro do Bitrix (iframe): 100vh = altura do próprio iframe. Com min-height: 100vh o conteúdo nunca fica menor que
+   o iframe e o BX24.fitWindow nunca encolhe (sobra espaço ao trocar de uma página longa para uma curta). */
+.in-frame .shell { min-height: 0; }
+/* o menu deslocado por translateY não pode esticar a área rolável da página */
+.side { overflow: clip; }
 .side-inner { position: sticky; top: 0; padding: 22px 12px; }
 /* dentro do Bitrix (iframe esticado): o menu é deslocado por script para acompanhar a rolagem da página de fora */
 body.side-follow .side-inner { position: relative; transition: none; will-change: transform; }
