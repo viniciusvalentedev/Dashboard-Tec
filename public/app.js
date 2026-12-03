@@ -1997,11 +1997,12 @@ function renderNav() {
   const n = { andamento: rows.filter((r) => EM_ANDAMENTO.includes(r.sit)).length, vencidas: rows.filter((r) => r.sit === 'vencida').length, concluidas: rows.filter((r) => r.sit === 'concluida').length };
   const link = (k) => `<a href="#${k}" class="${state.page === k ? 'active' : ''}" ${state.page === k ? 'aria-current="page"' : ''}>${ic(PAGES[k].icon)}${PAGES[k].title}${n[k] != null && state.rows.length ? `<span class="badge-n${k === 'vencidas' && n[k] ? ' alert' : ''}">${n[k]}</span>` : ''}</a>`;
   n.calendario = calEvents(calBase()).filter((e) => e.d <= addDays(today, 6)).length;
-  if (!ACC.ready) { $('nav').innerHTML = ''; return; }
+  if (!ACC.ready) { $('nav').innerHTML = ''; $('navAdm').innerHTML = ''; $('navAdm').hidden = true; return; }
   const dirty = { permissoes: permDirty(), config: cfgDirty() };
   const adm = (k) => `<a href="#${k}" class="${state.page === k ? 'active' : ''}" ${state.page === k ? 'aria-current="page"' : ''}>${ic(PAGES[k].icon)}${PAGES[k].title}${dirty[k] ? '<span class="dirty-dot" title="Alterações não salvas"></span>' : ''}</a>`;
-  $('nav').innerHTML = `${VIEW_PAGES.filter(canPage).map(link).join('')}<div class="nav-label">Ajuda</div>${link('ajuda')}`
-    + (isAdminView() ? `<div class="nav-label">Administração</div>${ADMIN_PAGES.map(adm).join('')}` : '');
+  $('nav').innerHTML = `${VIEW_PAGES.filter(canPage).map(link).join('')}<div class="nav-label">Ajuda</div>${link('ajuda')}`;
+  $('navAdm').hidden = !isAdminView();
+  $('navAdm').innerHTML = isAdminView() ? `<div class="nav-label">Administração</div>${ADMIN_PAGES.map(adm).join('')}` : '';
 }
 
 function uniqOpts(fn) {
@@ -2164,7 +2165,7 @@ function openFunnelModal(trigger) {
   // Dentro do Bitrix o iframe é esticado até o fim do conteúdo (BX24.fitWindow): não existe rolagem aqui dentro,
   // então um pop-up centralizado ficaria no meio da página, longe de quem clicou. Nesse caso ele nasce junto do botão.
   const docH = document.documentElement.scrollHeight;
-  const fitted = window.innerHeight >= docH - 4;
+  const fitted = !FRAME.h && window.innerHeight >= docH - 4;
   m.classList.toggle('fit', fitted);
   m.hidden = false;
   if (fitted) {
@@ -2346,12 +2347,12 @@ function bind() {
 let fitTimer;
 function fit() {
   syncSideProbe();
-  if (state.demo || typeof BX24 === 'undefined') return;
+  if (state.demo || typeof BX24 === 'undefined' || FRAME.h) return;   // iframe do tamanho da janela: o painel rola por dentro
   clearTimeout(fitTimer);
   fitTimer = setTimeout(() => {
     // BX24.fitWindow() mede o scrollHeight, que nunca fica menor que a janela do próprio iframe: ele só estica, nunca
     // encolhe (ao sair de uma página longa para uma curta sobrava espaço no fim). Por isso medimos a altura real do conteúdo.
-    try { BX24.resizeWindow(BX24.getScrollSize().scrollWidth, contentHeight()); } catch (e) {
+    try { BX24.resizeWindow('100%', contentHeight()); } catch (e) {
       try { BX24.fitWindow(); } catch (e2) { /* fora do Bitrix */ }
     }
     syncSideProbe();
@@ -2372,6 +2373,7 @@ function contentHeight() {
 // a janela do Bitrix mesmo em outro domínio) e deslocamos o menu para acompanhar a rolagem.
 const SIDE = { probe: null, io: null, vis: new Map(), h: 0, on: false };
 function sideFitted() {
+  if (FRAME.h) return false;
   return window.top !== window && window.innerHeight >= document.documentElement.scrollHeight - 4;
 }
 function placeSide() {
@@ -2420,7 +2422,62 @@ function syncSideProbe() {
   document.body.appendChild(probe);
   SIDE.probe = probe; SIDE.io = io;
 }
-window.addEventListener('resize', () => syncSideProbe());
+window.addEventListener('resize', () => { syncSideProbe(); frameResized(); });
+
+// ============================================================ iframe do tamanho da janela do Bitrix
+// Em vez de esticar o iframe até o fim do conteúdo (aí quem rola é a página do Bitrix e o menu precisa "correr atrás"),
+// o iframe fica exatamente da altura visível e o painel rola por dentro: o menu fica parado de verdade e nunca sobra
+// fundo branco do Bitrix embaixo ou dos lados nas páginas curtas.
+// Para descobrir a altura visível: estica o iframe, mede com IntersectionObserver quanto dele aparece na tela
+// (funciona mesmo com o Bitrix em outro domínio) e encolhe para essa altura.
+const FRAME = { h: 0, w: 0, busy: false, timer: null };
+const resizeFrame = (h) => new Promise((resolve) => {
+  try { BX24.resizeWindow('100%', h, () => resolve()); } catch (e) { resolve(); }
+  setTimeout(resolve, 600);   // garantia caso o callback não volte
+});
+const nextFrames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+function visibleRect() {
+  return new Promise((resolve) => {
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:absolute;left:0;top:0;width:2px;height:6000px;pointer-events:none;opacity:0';
+    document.body.appendChild(probe);
+    const io = new IntersectionObserver((entries) => {
+      const e = entries[entries.length - 1];
+      io.disconnect(); probe.remove();
+      resolve(e.isIntersecting ? e.intersectionRect : null);
+    }, { threshold: [0, 0.0001] });
+    io.observe(probe);
+    setTimeout(() => { io.disconnect(); probe.remove(); resolve(null); }, 1500);
+  });
+}
+async function setupFrame() {
+  if (state.demo || typeof BX24 === 'undefined' || typeof IntersectionObserver === 'undefined' || FRAME.busy) return;
+  FRAME.busy = true;
+  try {
+    await resizeFrame(6000);
+    await nextFrames();
+    const r = await visibleRect();
+    const h = r ? Math.floor(r.height) : 0;
+    if (h >= 300) {
+      FRAME.h = h; FRAME.w = window.innerWidth;
+      document.documentElement.classList.add('frame-fixed');
+      await resizeFrame(h);
+    } else {
+      FRAME.h = 0;
+      document.documentElement.classList.remove('frame-fixed');
+    }
+  } finally {
+    FRAME.busy = false;
+    syncSideProbe();
+    fit();
+  }
+}
+// janela do navegador mudou de tamanho: mede de novo (nossas próprias mudanças de altura não disparam)
+function frameResized() {
+  if (!FRAME.h || FRAME.busy || window.innerWidth === FRAME.w) return;
+  clearTimeout(FRAME.timer);
+  FRAME.timer = setTimeout(setupFrame, 350);
+}
 
 async function load() {
   $('errorBox').innerHTML = '';
@@ -2461,7 +2518,7 @@ function start() {
   $('foot').textContent = 'Fonte: negócios do pipeline Testes (121) no Bitrix24, lidos com as permissões de quem abriu o painel. Regras em "Como calculamos".';
   render();
   if (state.demo) return load();
-  BX24.init(() => load());
+  BX24.init(() => { setupFrame(); load(); });
 }
 
 start();

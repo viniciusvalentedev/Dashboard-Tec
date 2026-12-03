@@ -77,7 +77,16 @@ svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none;
 .in-frame .shell { min-height: 0; }
 /* o menu deslocado por translateY não pode esticar a área rolável da página */
 .side { overflow: clip; }
-.side-inner { position: sticky; top: 0; padding: 22px 12px; }
+.side-inner { position: sticky; top: 0; padding: 22px 12px; display: flex; flex-direction: column; height: 100vh; overflow-y: auto; }
+/* Administração no rodapé do menu */
+.nav-adm { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--border); }
+.nav-adm[hidden] { display: none; }
+.nav-adm .nav-label { padding-top: 4px; }
+/* dentro do Bitrix com o iframe esticado (reserva, se a medição falhar): menu volta a ter a altura do conteúdo */
+.in-frame:not(.frame-fixed) .side-inner { height: auto; overflow: visible; }
+.in-frame:not(.frame-fixed) .nav-adm { margin-top: 18px; }
+/* dentro do Bitrix com o iframe do tamanho da janela: ocupa a janela toda e o menu fica parado */
+.frame-fixed .shell { min-height: 100vh; }
 /* dentro do Bitrix (iframe esticado): o menu é deslocado por script para acompanhar a rolagem da página de fora */
 body.side-follow .side-inner { position: relative; transition: none; will-change: transform; }
 .side-probe { position: absolute; top: 0; left: 0; width: 2px; pointer-events: none; opacity: 0; z-index: -1; }
@@ -538,7 +547,8 @@ tr.detail td { background: var(--card-2); padding: 0; border-top: 0; white-space
 @media (max-width: 860px) {
   .shell { grid-template-columns: 1fr; }
   .side { border-right: 0; border-bottom: 1px solid var(--border); }
-  .side-inner { position: static; padding: 12px; display: flex; align-items: center; gap: 16px; overflow-x: auto; }
+  .side-inner { position: static; padding: 12px; display: flex; flex-direction: row; align-items: center; gap: 16px; overflow-x: auto; height: auto; }
+  .nav-adm { margin-top: 0; padding-top: 0; border-top: 0; }
   .brand { padding: 0 6px; }
   .brand-sub { display: none; }
   .nav { flex-direction: row; }
